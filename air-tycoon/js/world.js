@@ -1,0 +1,77 @@
+// 地球儀主畫面：日夜、雲層、航線弧線、飛行中的機隊與機場標籤。
+(function () {
+  const T = THREE, RAD = Math.PI / 180, R = 100, { AIRPORTS, AP } = DATA, { clamp, lerp } = SKY;
+  const ll = (lat, lon, r = R) => new T.Vector3(Math.cos(lat * RAD) * Math.cos(lon * RAD) * r, Math.sin(lat * RAD) * r, -Math.cos(lat * RAD) * Math.sin(lon * RAD) * r);
+  class World {
+    constructor(labels) {
+      this.scene = new T.Scene(); this.cam = new T.PerspectiveCamera(38, 1, 1, 1200); this.lat = 22; this.lon = 121; this.dist = 330; this.vLat = this.vLon = 0; this.sunLon = 0; this.labels = labels; this.routes = new Map(); this.storms = new Map(); this.pops = [];
+      const e = SKY.earthTex(); this.u = { day: { value: e.day }, nit: { value: e.night }, cl: { value: e.clouds }, topo: { value: e.topo }, sun: { value: new T.Vector3(1, 0, 0) }, rot: { value: 0 } };
+      this.scene.add(new T.Mesh(new T.SphereGeometry(R, 96, 64), new T.ShaderMaterial({ uniforms: this.u, vertexShader: 'varying vec2 v;varying vec3 n,w;void main(){v=uv;n=normalize(position);w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}',
+        fragmentShader: `uniform sampler2D day,nit,cl,topo;uniform vec3 sun;uniform float rot;varying vec2 v;varying vec3 n,w;
+        void main(){vec3 N=normalize(n),V=normalize(cameraPosition-w);vec2 px=vec2(1./2048.,1./1024.);float hx=texture2D(topo,v+vec2(px.x,0.)).r-texture2D(topo,v-vec2(px.x,0.)).r,hy=texture2D(topo,v+vec2(0.,px.y)).r-texture2D(topo,v-vec2(0.,px.y)).r;
+         vec3 E=normalize(cross(vec3(0,1,0),N)),U=cross(N,E);vec3 B=normalize(N-(E*hx+U*hy)*1.6);
+         vec3 c=texture2D(day,v).rgb;float sea=smoothstep(.02,.1,c.b-max(c.r,c.g));c=pow(c,vec3(.78))*1.12;c=mix(c,c*vec3(.8,1.02,1.1)+vec3(.0,.02,.045),sea);
+         float d=dot(N,sun),l=smoothstep(-.12,.32,d);float rl=clamp(dot(B,sun)*1.05+.22,0.,1.25);
+         float k=texture2D(cl,v+vec2(rot,0.)).r,ks=texture2D(cl,v+vec2(rot+.0016,-.001)).r;c*=1.-ks*.35;
+         vec3 H=normalize(sun+V);c+=sea*vec3(1.,.9,.7)*pow(max(dot(N,H),0.),70.)*.45;c=mix(c,vec3(1.),k*.78);
+         float nt=smoothstep(.27,.8,texture2D(nit,v).r);vec3 ng=c*vec3(.2,.25,.38)+vec3(.006,.014,.034)+vec3(1.,.7,.36)*nt*1.7*(1.-k*.6);
+         vec3 col=mix(ng,c*rl,l);col+=vec3(.9,.35,.12)*smoothstep(.16,.0,abs(d-.02))*.13;
+         float f=pow(1.-max(dot(N,V),0.),3.);col=mix(col,vec3(.35,.64,1.)*(.12+.95*smoothstep(-.25,.4,d)),f*.75);gl_FragColor=vec4(col,1.);}` })));
+      const at = new T.Mesh(new T.SphereGeometry(R * 1.13, 64, 48), new T.ShaderMaterial({ uniforms: this.u, side: T.BackSide, transparent: true, depthWrite: false, blending: T.AdditiveBlending, vertexShader: 'varying vec3 w;void main(){w=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `uniform vec3 sun;varying vec3 w;void main(){vec3 V=normalize(w-cameraPosition);float t=-dot(cameraPosition,V);vec3 p=cameraPosition+V*t;float h=length(p)/${R}.-1.;float a=exp(-max(h,0.)*34.)*smoothstep(.13,.08,h);float d=dot(normalize(p),sun);gl_FragColor=vec4(mix(vec3(.24,.5,1.),vec3(.45,.75,1.),a)*a*(.1+.95*smoothstep(-.3,.45,d)),1.);}` })); this.scene.add(at);
+      const sg = new T.BufferGeometry(), sp = [], sc = []; for (let i = 0; i < 1600; i++) { const v = new T.Vector3().randomDirection().multiplyScalar(900); sp.push(v.x, v.y, v.z); const b = .25 + Math.random() ** 3 * .75; sc.push(b, b, b * 1.05); } sg.setAttribute('position', new T.Float32BufferAttribute(sp, 3)); sg.setAttribute('color', new T.Float32BufferAttribute(sc, 3)); this.scene.add(new T.Points(sg, new T.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, depthWrite: false })));
+      // 機場點
+      const pg = new T.BufferGeometry(), pp = [], ps = []; for (const a of AIRPORTS) { const v = ll(a.lat, a.lon, R * 1.002); pp.push(v.x, v.y, v.z); ps.push(3.4 + Math.sqrt(a.pax) * .42); } pg.setAttribute('position', new T.Float32BufferAttribute(pp, 3)); pg.setAttribute('s', new T.Float32BufferAttribute(ps, 1)); this.aCol = new T.Float32BufferAttribute(new Float32Array(AIRPORTS.length * 3).fill(1), 3); pg.setAttribute('c', this.aCol); this.pU = { dpr: { value: 1 }, z: { value: 1 } };
+      this.scene.add(new T.Points(pg, new T.ShaderMaterial({ uniforms: this.pU, transparent: true, depthWrite: false, vertexShader: 'attribute float s;attribute vec3 c;uniform float dpr,z;varying vec3 k;void main(){k=c;vec4 p=modelViewMatrix*vec4(position,1.);gl_PointSize=s*dpr*z*(c.b<.9?1.5:1.);gl_Position=projectionMatrix*p;}', fragmentShader: 'varying vec3 k;void main(){float d=length(gl_PointCoord-.5)*2.;float a=smoothstep(1.,.85,d);vec3 c=mix(k,vec3(.05,.1,.16),smoothstep(.52,.62,d));gl_FragColor=vec4(c,a*.95);}' })));
+      // 小飛機（實例化）
+      const sh = (pts, y) => { const g = []; for (let i = 1; i < pts.length - 1; i++) for (const p of [pts[0], pts[i], pts[i + 1]]) g.push(p[0], y, p[1]); return g; };
+      const half = [[0, 1.05], [.07, .95], [.1, .7], [.1, .25], [1, -.32], [1, -.47], [.1, -.17], [.075, -.72], [.36, -.95], [.36, -1.05], [0, -.98]], V = []; for (const s of [1, -1]) { const h = half.map(p => [p[0] * s, p[1]]), quads = [[0, 1, 2], [0, 2, 3], [0, 3, 6], [0, 6, 7], [0, 7, 10], [3, 4, 5], [3, 5, 6], [7, 8, 9], [7, 9, 10]]; for (const q of quads) for (const i of q) V.push(h[i][0], 0, h[i][1]); } V.push(0, .02, -.6, 0, .34, -1.02, 0, .02, -.95);
+      const ig = new T.BufferGeometry(); ig.setAttribute('position', new T.Float32BufferAttribute(V, 3)); this.maxP = 260; this.inst = new T.InstancedMesh(ig, new T.MeshBasicMaterial({ side: T.DoubleSide, color: '#fff' }), this.maxP); this.inst.count = 0; this.inst.frustumCulled = false; this.inst.setColorAt(0, new T.Color('#fff')); this.scene.add(this.inst);
+      this.hub = new T.Group(); this.scene.add(this.hub); this.M = new T.Matrix4(); this.pp = new Map();
+    }
+    size(w, h, dpr) { this.w = w; this.h = h; this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); this.pU.dpr.value = dpr; this.base = w / h < .8 ? 1.32 : 1; }
+    offset(f, x = 0) { this.of = f; this.ox = x; }
+    arc(a, b) {
+      const p = ll(AP[a].lat, AP[a].lon, 1), q = ll(AP[b].lat, AP[b].lon, 1), w = p.angleTo(q), s = Math.sin(w), H = Math.min(.3, w * .13);
+      return t => p.clone().multiplyScalar(Math.sin((1 - t) * w) / s).addScaledVector(q, Math.sin(t * w) / s).normalize().multiplyScalar(R * (1.004 + H * Math.sin(Math.PI * t)));
+    }
+    sync() { // 依目前航線更新弧線與機場顏色
+      const S = SIM.S, live = new Set(); if (!S) return;
+      for (const r of S.routes) { live.add(r.id); if (!this.routes.has(r.id)) { const f = this.arc(r.a, r.b), c = new T.CatmullRomCurve3(Array.from({ length: 41 }, (_, i) => f(i / 40))), m = new T.Mesh(new T.TubeGeometry(c, 64, .2, 5), new T.MeshBasicMaterial({ transparent: true, opacity: .8 })); this.scene.add(m); this.routes.set(r.id, { m, f }); } const a = SIM.routeAvg(r); this.routes.get(r.id).m.material.color.set(!SIM.fleetOf(r).length ? '#8c9aa8' : !a || a.profit >= 0 ? '#7fd4ff' : '#ff8a76'); }
+      for (const [id, o] of this.routes) if (!live.has(id) && id !== '_pv') { this.scene.remove(o.m); o.m.geometry.dispose(); this.routes.delete(id); }
+      const net = new Set(S.routes.flatMap(r => [r.a, r.b])); AIRPORTS.forEach((a, i) => { const c = S.hubs.includes(a.id) ? [1, .36, .24] : net.has(a.id) ? [.5, .85, .89] : [.86, .9, .93]; this.aCol.setXYZ(i, ...c); }); this.aCol.needsUpdate = true; this.net = net;
+    }
+    preview(a, b) { const o = this.routes.get('_pv'); if (o) { this.scene.remove(o.m); o.m.geometry.dispose(); this.routes.delete('_pv'); } if (!a) return; const f = this.arc(a, b), m = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(Array.from({ length: 41 }, (_, i) => f(i / 40))), 64, .36, 6), new T.MeshBasicMaterial({ color: '#ffffff' })); this.scene.add(m); this.routes.set('_pv', { m, f }); const p = f(.5).normalize(); this.fly(Math.asin(p.y) / RAD, Math.atan2(-p.z, p.x) / RAD, clamp(190 + SIM.dist(a, b) * .017, 205, 360)); }
+    fly(lat, lon, dist) { let d = ((lon - this.lon + 540) % 360) - 180; this.go = { lat: clamp(lat, -70, 70), lon: this.lon + d, dist: dist || this.dist }; this.vLat = this.vLon = 0; }
+    drag(dx, dy) { const k = (this.dist - R) * .00125 * (900 / Math.max(this.h, 500)); this.go = null; this.vLon = -dx * k; this.vLat = dy * k; this.lon += this.vLon; this.lat = clamp(this.lat + this.vLat, -80, 80); }
+    zoom(f) { this.go = null; this.dist = clamp(this.dist * f, 128, 420); }
+    pick(x, y) {
+      let best = null, bd = 30; for (const [id, p] of this.pp) { const d = Math.hypot(p.x - x, p.y - y); if (p.v && d < bd - 4) { bd = d; best = { plane: id }; } }
+      for (const a of AIRPORTS) { const p = this.proj(ll(a.lat, a.lon, R * 1.002)); if (!p.v) continue; const d = Math.hypot(p.x - x, p.y - y) - Math.sqrt(a.pax) * .5 - (this.net?.has(a.id) ? 4 : 0); if (d < bd) { bd = d; best = { ap: a.id }; } } return best;
+    }
+    proj(v) { const vis = v.clone().normalize().dot(this.cam.position.clone().normalize()) > R / this.cam.position.length() * (R / v.length()) - .02 * (v.length() / R - 1) * 40, p = v.clone().project(this.cam); return { x: (p.x + 1) / 2 * this.w, y: (1 - p.y) / 2 * this.h, v: vis && p.z < 1 }; }
+    pop(ap, text, bad) { if (this.pops.length > 7) return; const e = document.createElement('b'); e.className = 'pop' + (bad ? ' bad' : ''); e.textContent = text; this.labels.append(e); this.pops.push({ e, v: ll(AP[ap].lat, AP[ap].lon, R * 1.01), t: 0 }); }
+    storm(ap, kind) { const m = new T.Mesh(new T.PlaneGeometry(17, 17), new T.MeshBasicMaterial({ map: stormTex(kind), transparent: true, depthWrite: false })); const p = ll(AP[ap].lat, AP[ap].lon, R * 1.012); m.position.copy(p); m.lookAt(p.clone().multiplyScalar(2)); this.scene.add(m); return m; }
+    update(dt, rate, date) {
+      const S = SIM.S; if (this.go) { const k = 1 - Math.exp(-dt * 3.2), g = this.go; this.lat = lerp(this.lat, g.lat, k); this.lon = lerp(this.lon, g.lon, k); this.dist = lerp(this.dist, g.dist, k); if (Math.abs(this.lat - g.lat) + Math.abs(this.lon - g.lon) + Math.abs(this.dist - g.dist) * .1 < .05) this.go = null; } else if (!this.held) { const k = Math.exp(-dt * 3.5); this.vLat *= k; this.vLon *= k; this.lon += this.vLon; this.lat = clamp(this.lat + this.vLat, -80, 80); if (!S) this.lon += dt * 2.2; }
+      const D = R + (this.dist - R) * this.base; this.cam.position.copy(ll(this.lat, this.lon, D)); this.cam.up.set(0, 1, 0); this.cam.lookAt(0, 0, 0); const of = this.of || 0, ox = this.ox || 0; if (of || ox) this.cam.setViewOffset(this.w, this.h, this.w * ox, this.h * of, this.w, this.h); else this.cam.clearViewOffset(); this.cam.updateMatrixWorld();
+      // 高速時太陽轉速設上限，避免日夜閃爍
+      const h = date.getUTCHours() + date.getUTCMinutes() / 60, target = 180 - h * 15; if (this.sunL === undefined) this.sunL = target; const diff = ((target - this.sunL + 540) % 360) - 180; this.sunL += rate > 2.5 ? -Math.min(1.6, rate) * 15 * dt * .5 : diff * Math.min(1, dt * 4); const dd = (date - Date.UTC(date.getUTCFullYear(), 0, 1)) / 864e5; this.u.sun.value.copy(ll(-23.44 * Math.cos(2 * Math.PI * (dd + 10) / 365), this.sunL, 1)); this.u.rot.value += dt * .0007; this.pU.z.value = clamp(300 / this.dist, .8, 1.7);
+      this.pp.clear(); if (S) {
+        let n = 0; const sc = clamp(this.dist / 300, .42, 1.1) * 2.5, X = new T.Vector3(), Z = new T.Vector3(), c = new T.Color();
+        for (const p of S.planes) { if (!p.leg || n >= this.maxP) continue; const o = this.routes.get(p.route); if (!o) continue; const r = SIM.routeOf(p); if (!r) continue; let t = SIM.progress(p); const rev = p.leg.from === r.b, k = rev ? 1 - t : t, v = o.f(k), w = o.f(clamp(k + (rev ? -.01 : .01), 0, 1)), w0 = o.f(clamp(k - (rev ? -.01 : .01), 0, 1)); Z.copy(w).sub(w0).normalize(); const Y = v.clone().normalize(); X.crossVectors(Y, Z).normalize(); Y.crossVectors(Z, X); const s = sc * (DATA.TY[p.type].g3.span > 50 ? 1.3 : 1) * clamp(Math.min(t, 1 - t) * 14, .45, 1); v.multiplyScalar(1.004); this.M.makeBasis(X.clone().multiplyScalar(s), Y.multiplyScalar(s), Z.clone().multiplyScalar(s)).setPosition(v); this.inst.setMatrixAt(n, this.M); this.inst.setColorAt(n, c.set(this.sel === p.id ? '#ffd24a' : '#ffffff')); n++; this.pp.set(p.id, this.proj(v)); }
+        this.inst.count = n; this.inst.instanceMatrix.needsUpdate = true; if (this.inst.instanceColor) this.inst.instanceColor.needsUpdate = true;
+        for (const [id, o] of this.routes) { if (id !== '_pv') o.m.material.opacity = this.focus && this.focus !== id ? .25 : .82; }
+        const want = new Map(); for (const m of S.mods) if (m.k === 'close') want.set(m.ap, m.label); if (S.pending && S.pending.ctx.ap && ['typhoon', 'snow', 'volcano'].includes(S.pending.id)) want.set(S.pending.ctx.ap, S.pending.id === 'volcano' ? '火山灰' : '');
+        for (const [ap, l] of want) if (!this.storms.has(ap)) this.storms.set(ap, this.storm(ap, l.includes('火山') ? 'ash' : 'cy')); for (const [ap, m] of this.storms) { if (!want.has(ap)) { this.scene.remove(m); this.storms.delete(ap); } else m.rotateZ(dt * .5); }
+      }
+      this.drawLabels(); for (const p of [...this.pops]) { p.t += dt; const q = this.proj(p.v); p.e.style.transform = `translate(${q.x}px,${q.y - 14 - p.t * 26}px) translate(-50%,-50%)`; p.e.style.opacity = q.v && q.y > 175 ? Math.min(1, (1.5 - p.t) * 2) : 0; if (p.t > 1.5) { p.e.remove(); this.pops.splice(this.pops.indexOf(p), 1); } }
+    }
+    drawLabels() {
+      const S = SIM.S; this.lab = this.lab || new Map(); const list = []; for (const a of AIRPORTS) { const hub = S && S.hubs.includes(a.id), net = this.net?.has(a.id), pr = hub ? 1e3 : net ? 500 + a.pax : a.pax; if (!hub && !net && a.pax < (this.dist > 260 ? 1e9 : this.dist > 190 ? 45 : 0) && this.hl !== a.id) continue; if (S || a.pax > 60) list.push([this.hl === a.id ? 2e3 : pr, a, hub]); }
+      list.sort((x, y) => y[0] - x[0]); const used = [], on = new Set(); for (const [, a, hub] of list) { if (used.length > 22) break; const p = this.proj(ll(a.lat, a.lon, R * 1.002)); if (!p.v || p.x < -20 || p.x > this.w + 20 || p.y < (S ? 150 : 20) || p.y > this.h) continue; const w = a.city.length * 13 + 12; if (used.some(u => Math.abs(u.x - p.x) < (u.w + w) / 2 && Math.abs(u.y - p.y) < 19)) continue; used.push({ x: p.x, y: p.y, w }); on.add(a.id); let e = this.lab.get(a.id); if (!e) { e = document.createElement('i'); e.textContent = a.city; this.labels.append(e); this.lab.set(a.id, e); } e.className = hub ? 'hub' : ''; e.style.transform = `translate(${p.x}px,${p.y + 15}px) translate(-50%,-50%)`; e.style.display = ''; }
+      for (const [id, e] of this.lab) if (!on.has(id)) e.style.display = 'none';
+    }
+  }
+  const ST = {}; function stormTex(k) { if (ST[k]) return ST[k]; const c = PLANE.canvas(256, 256), x = c.getContext('2d'); x.translate(128, 128); for (let i = 0; i < 900; i++) { const arm = i % 3, t = Math.random(), a = arm * 2.094 + t * 5.4 + (Math.random() - .5) * .9, r = 13 + t * 96, s = 5 + 13 * (1 - Math.abs(t - .3)), g = x.createRadialGradient(Math.cos(a) * r, Math.sin(a) * r, 0, Math.cos(a) * r, Math.sin(a) * r, s), col = k === 'ash' ? '96,84,78' : '255,255,255'; g.addColorStop(0, `rgba(${col},${.2 * (1 - t * .6)})`); g.addColorStop(1, `rgba(${col},0)`); x.fillStyle = g; x.beginPath(); x.arc(Math.cos(a) * r, Math.sin(a) * r, s, 0, 7); x.fill(); } if (k !== 'ash') { x.globalCompositeOperation = 'destination-out'; x.filter = 'blur(2px)'; x.beginPath(); x.arc(0, 0, 8, 0, 7); x.fill(); } return ST[k] = new T.CanvasTexture(c); }
+  window.World = World; window.LL = ll;
+})();
