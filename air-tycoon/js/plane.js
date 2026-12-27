@@ -138,6 +138,8 @@
       if (s > 0) { x.textAlign = 'left'; x.fillText(nm, st, ty0, mw); } else { x.textAlign = 'right'; x.fillText(nm, -st, ty0, mw); }
       x.fillStyle = full || lv.scheme === 'sweep' || lv.scheme === 'wave' ? (light(P) ? '#15202b' : '#fff') : '#2a3742'; x.font = `600 ${Math.min(.75, g.h * .15)}px "Barlow",sans-serif`; x.textAlign = 'center'; x.fillText(lv.reg || 'B-18901', s * L * .815, Y(-.1)); x.restore();
     }
+    // 髒汙：雨痕、油漬、機腹積垢
+    const dt = lv.dirt || 0; if (dt) both(c => { let s = 7; const R = () => (s = (s * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 90 * dt; i++) { const x0 = L * (.05 + R() * .9), y0 = C * (.12 + R() * .75), l = 1 + R() * 5, g = c.createLinearGradient(x0, 0, x0 + l, 0); g.addColorStop(0, `rgba(58,50,40,${.05 + dt * .035})`); g.addColorStop(1, 'rgba(58,50,40,0)'); c.fillStyle = g; c.fillRect(x0, y0, l, .05 + R() * .22); } let g = c.createLinearGradient(0, C * .55, 0, C); g.addColorStop(0, 'rgba(70,60,46,0)'); g.addColorStop(1, `rgba(70,60,46,${.13 * dt})`); c.fillStyle = g; c.fillRect(0, C * .55, L, C * .45); for (let i = 0; i < 26 * dt; i++) { const x0 = L * (.3 + R() * .6), y0 = C * (.6 + R() * .35); g = c.createLinearGradient(x0, 0, x0 + 7, 0); g.addColorStop(0, `rgba(30,24,18,${.09 * dt})`); g.addColorStop(1, 'rgba(30,24,18,0)'); c.fillStyle = g; c.beginPath(); c.ellipse(x0 + 3, y0, 3.6, .1 + R() * .24, 0, 0, 7); c.fill(); } g = c.createLinearGradient(L * .82, 0, L, 0); g.addColorStop(0, 'rgba(40,34,28,0)'); g.addColorStop(1, `rgba(40,34,28,${.14 * dt})`); c.fillStyle = g; c.fillRect(L * .82, 0, L * .18, C); });
     // 垂直尾翼
     const f = canvas(512, 512), fx = f.getContext('2d'); let gr = fx.createLinearGradient(0, 512, 200, 0); gr.addColorStop(0, shade(P, -.12)); gr.addColorStop(1, P); fx.fillStyle = gr; fx.fillRect(0, 0, 512, 512);
     if (lv.scheme === 'wave' || lv.scheme === 'sweep' || lv.scheme === 'belly') { fx.fillStyle = Q; fx.beginPath(); fx.moveTo(0, 512); fx.bezierCurveTo(160, 420, 330, 380, 512, 190); fx.lineTo(512, 262); fx.bezierCurveTo(340, 430, 240, 460, 90, 512); fx.fill(); }
@@ -240,14 +242,14 @@
         const nl = g.fanD * (g.fanD > 3 ? 1.5 : 1.62), oR = r * 1.17, z = LE(e) + nl * .30; o.position.set(ex, wingY(e) - oR * (g.fanD > 3 ? 1.02 : .98) - chord(e) * .045, z); o.rotation.y = sd * -.02;
         // 罩體：前緣唇口、外罩、內壁
         add(lathe([[r * .995, nl * .36], [r * 1.005, nl * .455], [r * 1.05, nl * .492], [r * 1.09, nl * .485], [r * 1.125, nl * .45], [r * 1.142, nl * .41]], 48), chrome, o);
-        const out = [[r * 1.142, nl * .41], [r * 1.17, nl * .3], [r * 1.18, nl * .12], [r * 1.16, -nl * .06], [r * 1.09, -nl * .22], [r * .98, -nl * .36]]; const cw = add(lathe(out, 48), cowl, o); cw.scale.y = 1.02;
+        const out = [[r * 1.142, nl * .41], [r * 1.17, nl * .3], [r * 1.18, nl * .12], [r * 1.16, -nl * .06], [r * 1.09, -nl * .22], [r * .98, -nl * .36]]; const cw = add(lathe(out, 48), cowl, o); cw.scale.y = 1.02; (Rw.cowls = Rw.cowls || []).push({ m: cw, o, r, nl, sd });
         add(lathe([[r * .95, -nl * .355], [r * 1.0, -nl * .1], [r * 1.0, nl * .2], [r * .995, nl * .36]], 48), dark, o);
         if (g.chevron) { const ch = []; for (let i = 0; i <= 72; i++) { const a = i / 72 * 2 * PI, t = Math.abs((i % 6) / 6 - .5) * 2; ch.push([V(Math.cos(a) * r * .985, Math.sin(a) * r * .985, -nl * .355), V(Math.cos(a) * r * .95, Math.sin(a) * r * .95, -nl * (.44 - .06 * t))]); } add(grid(ch, (i, j) => [i, j]), cowl, o); }
         add(lathe([[r * .72, -nl * .1], [r * .66, -nl * .3], [r * .52, -nl * .5], [r * .42, -nl * .6]], 36), hot, o); add(lathe([[r * .4, -nl * .58], [r * .3, -nl * .5]], 24), dark, o); add(lathe([[r * .3, -nl * .48], [r * .25, -nl * .62], [r * .1, -nl * .76], [0, -nl * .82]], 24), hot, o);
         const back = add(new T.CircleGeometry(r * .99, 40), std({ color: '#0b0d10', roughness: .9 }), o); back.position.z = nl * .1;
         const fan = new T.Group(); fan.position.z = nl * .235; o.add(fan); const nb = g.fanD > 3 ? 20 : 18, bm = std({ color: '#5d666f', roughness: .3, metalness: .85, side: T.DoubleSide }), rs = [];
         for (let j = 0; j <= 7; j++) { const t = j / 7, rr = lerp(r * .28, r * .97, t), a = lerp(.5, 1.08, t), cd = r * lerp(.17, .235, Math.sin(t * PI * .8)), lean = Math.sin(t * PI) * -.05 * r, row = []; for (let k2 = 0; k2 <= 2; k2++) { const s = k2 - 1, th0 = (s * cd * Math.sin(a) + lean) / rr; row.push(V(Math.sin(th0) * rr, Math.cos(th0) * rr, -s * cd * Math.cos(a) + (1 - s * s) * .03 * r)); } rs.push(row); }
-        const bg = grid(rs, (i, j) => [j / 2, i / 7]), im = new T.InstancedMesh(bg, bm, nb), M4 = new T.Matrix4(); for (let i = 0; i < nb; i++) im.setMatrixAt(i, M4.makeRotationZ(i / nb * 2 * PI)); fan.add(im);
+        const bg = grid(rs, (i, j) => [j / 2, i / 7]), im = new T.InstancedMesh(bg, bm, nb), M4 = new T.Matrix4(); for (let i = 0; i < nb; i++) im.setMatrixAt(i, M4.makeRotationZ(i / nb * 2 * PI)); fan.add(im); fan.userData.im = im;
         const spc = canvas(256, 128), sx = spc.getContext('2d'); sx.fillStyle = '#1b2026'; sx.fillRect(0, 0, 256, 128); sx.strokeStyle = '#fff'; sx.lineWidth = 12; sx.beginPath(); for (let i = 0; i <= 40; i++) sx.lineTo(i / 40 * 200 + 20, 118 - i / 40 * 104); sx.stroke();
         add(lathe([[r * .29, -r * .05], [r * .27, r * .08], [r * .18, r * .27], [r * .08, r * .37], [0, r * .4]], 28), std({ map: tex(spc), roughness: .35 }), fan);
         const disc = new T.Mesh(new T.RingGeometry(r * .28, r * .97, 48), new T.MeshBasicMaterial({ color: '#3c444c', transparent: true, opacity: 0, depthWrite: false })); disc.position.z = nl * .235 + r * .1; o.add(disc); fan.userData.disc = disc; fan.userData.blur = .55; Rw.fans.push(fan);
@@ -284,12 +286,12 @@
       if (door) { const d = add(new T.BoxGeometry(.06, len * .55, wr * 3.2), white, o); d.position.set(Math.sign(x) * wr * .75, -len * .22, 0); d.rotation.z = Math.sign(x) * .12; } return o;
     };
     const nz = L / 2 - L * (g.L > 60 ? .105 : .13), mz = L / 2 - L * (prop ? .52 : g.L > 60 ? .505 : .485); leg(0, nz, -R * .75, 1, wr * .42, 0); for (const s of [-1, 1]) { const d = add(new T.BoxGeometry(.05, wr * 1.3, wr * 3.4), white, gear); d.position.set(s * wr * .85, -R - wr * .4, nz + wr * .9); }
-    const gx = prop ? 2.05 : g.w * (g.L > 60 ? .86 : .96); for (const s of [1, -1]) leg(s * gx, mz, prop ? -R * .7 : wingY(gx / b) - .15, g.bogie || 1, wr * (g.bogie ? .85 : .62), !prop); if (g.eng4) for (const s of [1, -1]) leg(s * W * .5, mz - wr * 3, -R * .95, g.bogie, wr * .8, 0);
+    const gx = prop ? 2.05 : g.w * (g.L > 60 ? .86 : .96); for (const s of [1, -1]) (Rw.legs = Rw.legs || []).push(leg(s * gx, mz, prop ? -R * .7 : wingY(gx / b) - .15, g.bogie || 1, wr * (g.bogie ? .85 : .62), !prop)); Rw.wr = wr; if (g.eng4) for (const s of [1, -1]) leg(s * W * .5, mz - wr * 3, -R * .95, g.bogie, wr * .8, 0);
     const taxi = flare('#fff2d6', 4); taxi.position.set(0, -R - wr * .4, nz + .5); taxi.visible = false; gear.add(taxi);
 
     const mats = [paint, wingM, finM, cowl, white, chrome, dark, hot, glass, rubber, steel];
     G.userData = {
-      ty, groundY: gy, gearPos: V(gx, gy + wr * 1.6, mz), L, R, span: g.span, ...Rw, gear, engines: Rw.fans.map(f => f.parent.position.clone()), wingPos: V(b * .45, wingY(.45), LE(.45)), paint, tx,
+      ty, groundY: gy, gearPos: V(gx, gy + wr * 1.6, mz), L, R, span: g.span, ...Rw, gear, engines: Rw.fans.map(f => f.parent.position.clone()), surf: sh.pt, mainGear: Rw.legs, wingPos: V(b * .45, wingY(.45), LE(.45)), paint, tx,
       night(k) { paint.emissiveIntensity = k * 1.5; finM.emissiveIntensity = k * .38; const s = .35 + k * .65; for (const n of Rw.tips) n.material.opacity = s; tl.material.opacity = s; },
       set(o) { // flap 0..1、gear 0..1、spoil 0..1、light
         if (o.flap !== undefined) for (const f of Rw.flaps) { const u = f.userData; f.quaternion.setFromAxisAngle(u.ax, -o.flap * .6); f.position.copy(u.base); f.position.z -= o.flap * u.c * .1; f.position.y -= o.flap * u.c * .035; }

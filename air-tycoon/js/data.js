@@ -125,6 +125,19 @@
     std: { name: '標準', share: .12 },
     lux: { name: '豪華', share: .32 },
   };
+  // 客艙裝潢：c 為費用（座椅類按席、其餘按機），e/b 為經濟與商務滿意度
+  const CABIN = {
+    seatB: { n: '商務座椅', o: [{ n: '斜躺沙發椅', c: 0, b: 0, y: 1, d: '基本款，可後仰 45 度' }, { n: '全平躺座艙', c: 34e3, b: 14, y: 1.08, d: '放平成 1.9 公尺的床，商務票價 +8%' }, { n: '隔間套房', c: 82e3, b: 26, y: 1.17, wide: 1, d: '有拉門的私人空間，票價 +17%，占地較大' }] },
+    seatE: { n: '經濟座椅', o: [{ n: '標準座椅', c: 0, e: 0, d: '椅距 31 吋' }, { n: '舒適加寬', c: 2600, e: 9, dens: .94, d: '椅距 34 吋，座位少 6%' }, { n: '輕量薄型', c: 1700, e: -7, dens: 1.05, fuel: .985, d: '座位多 5%、省油 1.5%，坐久會痠' }] },
+    ife: { n: '娛樂系統', o: [{ n: '無個人螢幕', c: 0, d: '只有雜誌' }, { n: '10 吋觸控螢幕', c: 3100, e: 7, b: 4, d: '電影、音樂與航圖' }, { n: '4K 大螢幕', c: 6800, e: 12, b: 8, anc: 1, d: '支援藍牙耳機與遊戲' }] },
+    wifi: { n: '機上網路', o: [{ n: '沒有網路', c: 0, d: '' }, { n: '基本網路', p: 180e3, e: 3, b: 5, anc: 2.2, d: '可傳訊息，每位旅客加收約 $2' }, { n: '高速衛星網路', p: 520e3, e: 6, b: 11, anc: 4.6, d: '可視訊開會，商務客必備' }] },
+    light: { n: '燈光天花', o: [{ n: '標準白光', c: 0, d: '' }, { n: '情境燈光', c: 850, e: 3, b: 4, d: '隨航程變換晨昏色調，減輕時差' }, { n: '星空頂', c: 2100, e: 6, b: 8, d: '上千顆光纖星點' }] },
+    bar: { n: '公共空間', o: [{ n: '不設置', c: 0, d: '' }, { n: '空中酒吧', p: 2.6e6, e: 3, b: 9, anc: 3.4, seats: 10, wide: 1, d: '廣體機專屬，少 10 個經濟艙座位' }] },
+  };
+  const THEMES = [
+    { id: 'brand', n: '品牌色', seat: null, acc: '#e9edf0', wall: '#eef0f1', floor: '#3a4450' }, { id: 'mist', n: '晨霧藍', seat: '#5b7d9c', acc: '#e8d9b8', wall: '#eef2f4', floor: '#34475a' }, { id: 'bamboo', n: '竹林', seat: '#6f8a62', acc: '#d9c08c', wall: '#f1efe6', floor: '#5a4d3a' },
+    { id: 'sand', n: '暖沙', seat: '#b58a63', acc: '#7a3b2e', wall: '#f4ede2', floor: '#6b5646' }, { id: 'graph', n: '石墨', seat: '#3a4048', acc: '#c99a5b', wall: '#dfe2e4', floor: '#22272d' }, { id: 'sakura', n: '櫻霞', seat: '#c98a97', acc: '#6a3f55', wall: '#f6eeee', floor: '#5d4650' }, { id: 'wine', n: '酒紅', seat: '#7c2436', acc: '#d8b26e', wall: '#efe9e4', floor: '#38282c' },
+  ];
   const LEVELS = [
     { lv: 1, name: '地區航空', pax: 0, hubs: 1, loan: 40e6 },
     { lv: 2, name: '區域航空', pax: 80e3, hubs: 2, loan: 90e6 },
@@ -139,6 +152,6 @@
   const LOGOS = ['star', 'bird', 'sun', 'peak', 'wave', 'leaf', 'moon', 'bolt'];
   const COLORS = ['#d92b2b', '#ee6a1f', '#f2b01e', '#1f8a4c', '#0fa3a3', '#1673d1', '#17346b', '#5b2d8c', '#d13d7e', '#7a1f2b', '#22282e', '#e9edf0'];
 
-  const api = { AIRPORTS, AP, TYPES, TY, CABINS, LEVELS, SCHEMES, LOGOS, COLORS };
+  const api = { AIRPORTS, AP, TYPES, TY, CABINS, CABIN, THEMES, LEVELS, SCHEMES, LOGOS, COLORS };
   if (typeof module !== 'undefined') module.exports = api; else root.DATA = api;
 })(typeof window !== 'undefined' ? window : globalThis);

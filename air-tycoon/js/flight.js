@@ -1,7 +1,7 @@
 // 近景場景：巡航跟飛、機場（停機坪／起飛／手動降落）、展示棚。
 (function () {
   const sim = SIM, T = THREE, PI = Math.PI, RAD = PI / 180, { clamp, lerp, NOISE, SKYF, v3 } = SKY, { AP, TY } = DATA, V = (x, y, z) => new T.Vector3(x, y, z), ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-  const dress = (p, S) => ({ ...(S || SIM.S).livery, name: (S || SIM.S).name, reg: p.reg });
+  const dress = (p, S) => ({ ...(S || SIM.S).livery, name: (S || SIM.S).name, reg: p.reg, ...(p.dirt >= 34 ? { dirt: Math.min(2, Math.floor(p.dirt / 34)) } : {}) });
 
   class Orbit { // 手指拖曳環繞相機
     constructor(cam) { this.cam = cam; this.az = .7; this.el = .16; this.d = 1; this.idle = 9; this.vaz = 0; this.min = -.35; this.max = 1.35; }

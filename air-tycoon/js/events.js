@@ -11,7 +11,15 @@
     const cost = x => Math.round(x * scale() / 1e4) * 1e4;
     const planeCtx = f => { const p = plRand(f); if (!p) return null; const r = K.routeOf(p); return { p: p.id, reg: p.reg, type: p.type, ap: p.leg ? p.leg.to : p.at, r: r.id }; };
     const mon = () => K.date().getUTCMonth() + 1;
+    const FIND = [['右翼後樑有一道 8 公分的裂紋', '還在容許值邊緣，但我睡不著', 'air', 620], ['二號發動機第三級葉片缺了一角', '像是吸進了碎石', 'eng', 980], ['主起落架油壓管在滲油', '現在是一滴一滴，哪天就是一整灘', 'gear', 420], ['一條航電線束被磨到露出銅線', '冒煙之前發現算運氣好', 'avi', 460], ['客艙地板下積水腐蝕', '廚房漏水漏了好幾個月', 'cab', 300], ['尾翼蒙皮有雷擊燒痕', '旁邊的鉚釘也鬆了六顆', 'air', 520]];
     return {
+      finding: {
+        kind: 'people', title: '檢修發現問題', w: 0, make: () => { const c = planeCtx(); return c && { ...c, f: Math.floor(rnd(6)) }; }, text: c => { const f = FIND[c.f]; return `老秦來電：「${c.reg} 檢查到一半，${f[0]}。${f[1]}」`; },
+        choices: c => { const p = pl(c.p), k = Math.round(TY[c.type].seats * FIND[c.f][3] / 1e3) * 1e3; return [
+          { label: '一次修到好', hint: `花費 ${wan(k)}，多停 14 小時，零件恢復全新`, cost: k, run() { money(-k); if (p) { if (p.shop) p.shop += 14; const q = FIND[c.f][2]; q === 'air' ? p.cond = 100 : p.w[q] = 100; p.fixed = q; } rep(1); return `${c.reg} 徹底修復，機務士氣大振`; } },
+          { label: '先補強，持續觀察', hint: `花費 ${wan(k * .3)}，不影響班表，零件會較快老化`, cost: k * .3, run() { money(-k * .3); if (p) { const q = FIND[c.f][2]; if (q === 'air') p.cond = Math.min(p.cond, 62); else p.w[q] = Math.min(p.w[q], 58); } return `${c.reg} 完成臨時補強`; } },
+          { label: '記錄下來，下次再說', hint: '不花錢，兩成機率釀成事故', run() { if (Math.random() < .2) { rep(-5); money(-k * 2.2); if (p) { p.cond = 40; if (p.shop) p.shop += 60; } return `${c.reg} 問題惡化，媒體追查維修紀錄`; } if (p) { const q = FIND[c.f][2]; if (q === 'air') p.cond = Math.min(p.cond, 48); else p.w[q] = Math.min(p.w[q], 44); } return '暫時記錄在案'; } }]; },
+      },
       typhoon: {
         kind: 'storm', title: '颱風逼近', w: 2, gap: 50, cond: () => mon() >= 5 && mon() <= 11 && apRand(a => ['東亞', '東南亞'].includes(AP[a].region) && AP[a].sea),
         make: () => ({ ap: apRand(a => ['東亞', '東南亞'].includes(AP[a].region) && AP[a].sea) }),

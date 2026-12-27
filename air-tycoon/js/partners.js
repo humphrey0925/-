@@ -71,14 +71,19 @@
       else { S().deals.push({ id: o.id, pid: o.pid, kind: o.kind, ap: o.ap, seats: o.seats, otp: o.otp, ...t, until, start: S().t, fail: 0 }); S().offers = S().offers.filter(x => x.id !== o.id); addNews(`與${p.n}簽約：${KIND[o.kind]}`, 'good'); if (o.kind === 'ally') S().rep = Math.min(100, S().rep + 5); } emit('deal', o);
     }
     function end(d, why, r = 0) { S().deals = S().deals.filter(x => x !== d); addRel(d.pid, r); S().cool[d.pid] = S().t + 6 * 24; addNews(`${by(d.pid).n}合約${why}`, r < 0 ? 'bad' : 'info'); }
+    // 合約考核：每 7 天一次，只看合約涵蓋的航線
+    function check(d) { if (d.kind === 'block') { const have = K.capTo(d.ap) * 2, need = Math.round(d.seats * 1.3 * 2); return { ok: have >= need, have, need, label: `${AP[d.ap].city}航線每日機位`, txt: x => Math.round(x) + ' 席', cause: [] }; } if (d.kind === 'corp' || d.kind === 'ally') { const have = d.kind === 'corp' ? K.otpOf(d) : S().otp, need = d.kind === 'corp' ? d.otp : 65; return { ok: have >= need, have, need, label: d.kind === 'corp' ? `${AP[d.ap].city}航線準點率` : '全公司準點率', txt: x => Math.round(x) + '%', cause: K.causeOf(d.kind === 'corp' ? d : {}).slice(0, 3) }; } return null; }
+    const nextCheck = () => 7 - (K.day() % 7);
     function day() {
-      const s = S(), t = s.t, wk = Math.floor(t / 24) % 7 === 0; for (const c in s.sup) { const x = s.sup[c]; if (x && x.until < t) { addNews(`${by(x.id).n}供應合約到期，恢復現貨採購`, 'bad'); delete s.sup[c]; } else if (x && by(x.id).rep) s.rep = Math.min(100, s.rep + .02 * by(x.id).rep / 5); }
+      const s = S(), t = s.t, _ = 0; for (const c in s.sup) { const x = s.sup[c]; if (x && x.until < t) { addNews(`${by(x.id).n}供應合約到期，恢復現貨採購`, 'bad'); delete s.sup[c]; } else if (x && by(x.id).rep) s.rep = Math.min(100, s.rep + .02 * by(x.id).rep / 5); }
       let fee = 0; for (const d of [...s.deals]) { if (d.fee) fee += d.fee; if (d.until < t) { end(d, '期滿，合作愉快', 5); continue; }
-        if (wk) { const bad = d.kind === 'block' ? K.capTo(d.ap) < d.seats * 1.3 : d.kind === 'corp' ? s.otp < d.otp : d.kind === 'ally' ? s.otp < 65 : false; if (bad) { d.fail++; const f = d.kind === 'block' ? d.seats * 900 : 4e4; book(0, f); addNews(`${by(d.pid).n}不滿${d.kind === 'block' ? '機位不足' : '準點率過低'}，扣款 $${Math.round(f / 1e4)} 萬`, 'bad'); if (d.fail >= 3) end(d, '遭對方終止', -14); } else addRel(d.pid, 1.2); } }
+        const age = (t - d.start) / 24, dy = K.day() % 7, k = age > 7 && check(d); if (!k) continue;
+        if (dy === 5 && !k.ok) emit('risk', { d, k });
+        if (dy === 0) { if (!k.ok) { d.fail++; const f = d.kind === 'block' ? d.seats * 900 : 4e4; book(0, f); (d.hist = d.hist || []).unshift({ t, have: k.have, need: k.need, f, c: k.cause }); d.hist.length = Math.min(4, d.hist.length); addNews(`${by(d.pid).n}考核未過：${k.label} ${k.txt(k.have)}，要求 ${k.txt(k.need)}`, 'bad'); const over = d.fail >= 3; if (over) end(d, '遭對方終止', -14); if (!K.muted()) emit('breach', { d, k, f, over }); } else { addRel(d.pid, 1.2); if (d.fail && k.have > k.need * 1.04) d.fail--; } } }
       book(0, fee); s.offers = s.offers.filter(o => o.exp > t && (!o.ap || s.routes.some(r => r.a === o.ap || r.b === o.ap)));
       if (s.routes.length && s.offers.length < 4 && Math.random() < .3) { const c = P.filter(p => !(s.cool[p.id] > t) && !s.offers.some(o => o.pid === p.id) && !s.deals.some(d => d.pid === p.id)), o = c.length && make(pick(c)); if (o) { s.offers.push(o); emit('offer', o); } }
     }
-    return { P, SUP, CAT, KIND, by, act, rel, addRel, sup, block, mulD, mulB, disc, com, cargoPay, lever, make, supOffer, gain, propose, drop, day, end, hits };
+    return { check, nextCheck, P, SUP, CAT, KIND, by, act, rel, addRel, sup, block, mulD, mulB, disc, com, cargoPay, lever, make, supOffer, gain, propose, drop, day, end, hits };
   };
   if (typeof module !== 'undefined') module.exports = src; else root.PARTNERS_SRC = src;
 })(typeof window !== 'undefined' ? window : globalThis);
