@@ -6,9 +6,9 @@
   const KEY = [
     [-18, '#02050d', '#0a1322', '#0a1322', '#9fb6e6', .75, .34, '#5b6f9c', '#0c1220'],
     [-8, '#07122b', '#27365c', '#5a3f58', '#9fb6e6', .7, .36, '#66779f', '#1a2236'],
-    [-3, '#17325f', '#7d7f9c', '#e0784a', '#ffb489', .6, .5, '#b89aa0', '#4b5068'],
-    [2, '#2d5c98', '#dfb79b', '#ff9b52', '#ffa257', 1.7, .62, '#ffd2a8', '#8a7f8c'],
-    [9, '#2f6fb8', '#d9dcd6', '#ffd39a', '#ffd6a0', 2.7, .8, '#fff0d8', '#8f9fb0'],
+    [-3, '#17325f', '#7d7f9c', '#e0784a', '#ffb489', .7, .74, '#b89aa0', '#4b5068'],
+    [2, '#2d5c98', '#dfb79b', '#ff9b52', '#ffa257', 1.8, .92, '#ffd2a8', '#8a7f8c'],
+    [9, '#2f6fb8', '#d9dcd6', '#ffd39a', '#ffd6a0', 2.7, 1, '#fff0d8', '#8f9fb0'],
     [25, '#256bbf', '#b9d8ee', '#d9e8f0', '#fff1d8', 3.2, .95, '#ffffff', '#97adc2'],
     [90, '#1b5cb3', '#a6cfee', '#c4e0f2', '#fff8ec', 3.4, 1, '#ffffff', '#9ab2c9'],
   ].map(k => ({ e: k[0], zen: v3(k[1]), hor: v3(k[2]), warm: v3(k[3]), sun: v3(k[4]), sunI: k[5], amb: k[6], lit: v3(k[7]), shd: v3(k[8]) }));
@@ -31,7 +31,7 @@
   float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+17.;a*=.5;}return s;}`;
   const SKYF = `uniform vec3 zen,hor,warm,sunC,sun;uniform float night;
   vec3 skyCol(vec3 d){float h=max(d.y,0.);float ca=dot(normalize(d.xz+1e-4),normalize(sun.xz+1e-4));float w=pow(clamp(ca*.5+.5,0.,1.),2.5)*exp(-h*5.);
-   vec3 b=mix(hor,warm,w);vec3 c=mix(b,zen,1.-exp(-h*4.2));float s=max(dot(d,sun),0.);c+=sunC*(pow(s,350.)*.35+pow(s,40.)*.16+pow(s,6.)*.07)*(1.-night);return c;}`;
+   vec3 b=mix(hor,warm,w);vec3 c=mix(b,zen,1.-exp(-h*4.2));float s=max(dot(d,sun),0.);c+=sunC*(pow(s,350.)*.35+pow(s,40.)*.1+pow(s,6.)*.045)*(1.-night);return c;}`;
 
   class Env {
     constructor(renderer) {
@@ -51,14 +51,15 @@
     }
     attach(scene) { scene.add(this.dome, this.light, this.light.target, this.hemi); scene.fog = this.fog; this.scene = scene; }
     // rel：太陽相對機首的角度（順時針，度）
-    set(el, rel, gnd = '#8a99a6') {
-      const p = palette(el), u = this.u, e2 = Math.max(el, -4) * RAD, r = rel * RAD; for (const [k, s] of [['zen', 'zen'], ['hor', 'hor'], ['warm', 'warm'], ['sunC', 'sun'], ['lit', 'lit'], ['shd', 'shd']]) u[k].value.copy(p[s]);
+    set(el, rel, gnd = '#8a99a6', ov = 0) {
+      const p = palette(el); if (ov) { const g = v3('#aab4bd').multiplyScalar(clamp(p.amb, .1, 1) * (1 - ov * .22)); for (const [k, m] of [['zen', .82], ['hor', .9], ['warm', .97], ['lit', .7], ['shd', .7]]) p[k].lerp(k === 'zen' ? g.clone().multiplyScalar(.8) : g, m * ov); p.sun.lerp(v3('#dfe6ee'), ov * .8); p.sunI *= 1 - .8 * ov; p.amb *= 1 + ov * .25; }
+      this.ov = ov; this.dusk = clamp((6 - el) / 8, 0, 1); const u = this.u, e2 = Math.max(el, -4) * RAD, r = rel * RAD; for (const [k, s] of [['zen', 'zen'], ['hor', 'hor'], ['warm', 'warm'], ['sunC', 'sun'], ['lit', 'lit'], ['shd', 'shd']]) u[k].value.copy(p[s]);
       u.night.value = p.night; u.sun.value.set(-Math.sin(r) * Math.cos(e2), Math.sin(e2), Math.cos(r) * Math.cos(e2)); this.el = el; this.night = p.night;
       // 夜間以月光作主光源
       const L = this.light; L.color.setRGB(p.sun.x, p.sun.y, p.sun.z, T.SRGBColorSpace); L.intensity = p.sunI; this.dir = u.sun.value.clone(); if (p.night > .5) this.dir.set(.35, .75, -.3).normalize(); else if (this.dir.y < .06) { this.dir.y = .06; this.dir.normalize(); }
       this.hemi.intensity = .75 * p.amb + .1; const hc = p.night > .5 ? v3('#8ea6d8') : p.hor.clone().lerp(v3('#ffffff'), .45); this.hemi.color.setRGB(hc.x, hc.y, hc.z, T.SRGBColorSpace);
       const f = p.hor.clone().lerp(p.warm, .3); this.fog.color.setRGB(f.x, f.y, f.z, T.SRGBColorSpace);
-      const key = `${Math.round(el / 2)}|${Math.round(rel / 6)}|${gnd}`; if (key !== this.lastKey) { this.lastKey = key; const g = v3(gnd).multiplyScalar(clamp(p.amb, .06, 1)); this.envU.gnd.value.copy(g); this.envU.sunI.value = p.night > .5 ? 0 : p.sunI * .4; const old = this.rt; this.rt = this.pm.fromScene(this.envS, .015); if (this.scene) this.scene.environment = this.rt.texture; if (old) old.dispose(); }
+      for (const k of ['sunC']) u[k].value.multiplyScalar(1 - ov * .93); const key = `${ov}|${Math.round(el / 2)}|${Math.round(rel / 6)}|${gnd}`; if (key !== this.lastKey) { this.lastKey = key; const g = v3(gnd).multiplyScalar(clamp(p.amb, .06, 1)); this.envU.gnd.value.copy(g); this.envU.sunI.value = p.night > .5 ? 0 : p.sunI * .4 * (1 - ov); const old = this.rt; this.rt = this.pm.fromScene(this.envS, .015); if (this.scene) this.scene.environment = this.rt.texture; if (old) old.dispose(); }
       else if (this.scene) this.scene.environment = this.rt.texture;
     }
     follow(p, size = 45) { const L = this.light; L.position.copy(p).addScaledVector(this.dir, 160); L.target.position.copy(p); const c = L.shadow.camera; if (c.right !== size) { c.left = c.bottom = -size; c.right = c.top = size; c.near = 10; c.far = 420; c.updateProjectionMatrix(); } }

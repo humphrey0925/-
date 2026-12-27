@@ -40,13 +40,13 @@
         landed(c, s) { if (s >= 60) { const m = cost(6e4 + s * 3e3); money(m); rep(3 + s / 25); return `側風降落影片爆紅，贊助收入 ${wan(m)}`; } if (s >= 30) { rep(-1); return '落地有點重，乘客驚魂未定'; } money(-cost(5e5)); rep(-5); const p = pl(c.p); if (p) p.cond = 20; return `${c.reg} 落地受損，進廠大修`; },
       },
       engine: {
-        kind: 'plane', title: '單發故障', w: 1.4, gap: 60, cond: () => plRand(p => p.cond < 80), make: () => planeCtx(p => p.cond < 80),
+        kind: 'plane', title: '單發故障', w: 1.4, gap: 60, cond: () => plRand(p => p.w.eng < 72), make: () => planeCtx(p => p.w.eng < 72),
         text: c => `${c.reg} 巡航途中二號發動機震動值超標，機組已依程序關車，準備以單發降落${city(c.ap)}。`,
         choices: c => [
           { label: '親自操作單發降落', hint: '飛機會持續偏向故障側', game: { wind: 4, gust: 2, engineOut: 1 } },
-          { label: '交給機組處理', hint: '安全，但檢修費用高', run() { money(-cost(3e5)); rep(-1.5); const p = pl(c.p); if (p) { p.cond = 100; p.until = Math.max(p.until, S().t + 48); } return `${c.reg} 安全落地，更換發動機停飛 2 天`; } },
+          { label: '交給機組處理', hint: '安全，但檢修費用高', run() { money(-cost(3e5)); rep(-1.5); const p = pl(c.p); if (p) { p.w.eng = 100; p.until = Math.max(p.until, S().t + 48); } return `${c.reg} 安全落地，更換發動機停飛 2 天`; } },
         ],
-        landed(c, s) { const p = pl(c.p); if (p) { p.cond = 100; p.until = Math.max(p.until, S().t + 36); } if (s >= 50) { rep(6); money(-cost(12e4)); return '單發降落處置得當，民航局公開表揚'; } money(-cost(6e5)); rep(-4); return '單發落地偏出中線，檢修費用大增'; },
+        landed(c, s) { const p = pl(c.p); if (p) { p.w.eng = 100; p.until = Math.max(p.until, S().t + 36); } if (s >= 50) { rep(6); money(-cost(12e4)); return '單發降落處置得當，民航局公開表揚'; } money(-cost(6e5)); rep(-4); return '單發落地偏出中線，檢修費用大增'; },
       },
       medical: {
         kind: 'plane', title: '機上緊急醫療', w: 1.6, gap: 45, cond: () => plRand(p => p.leg), make: () => planeCtx(p => p.leg),
@@ -99,7 +99,7 @@
           { label: '強硬拒絕', hint: '罷工機率高', run() { if (Math.random() < .3) return '罷工投票未通過'; S().planes.forEach(p => { if (p.route) p.until = Math.max(p.until, S().t + 72); }); rep(-8); return '全面罷工 3 天'; } },
         ],
       },
-      volcano: { kind: 'storm', title: '火山灰雲', w: .8, gap: 200, cond: () => apRand(a => ['CTS', 'HND', 'NRT', 'KIX', 'DPS', 'CGK', 'MNL', 'KEF', 'LHR', 'CPH', 'ANC', 'MEX', 'BOG', 'AKL', 'HNL'].includes(a)), make: () => ({ ap: apRand(a => ['CTS', 'HND', 'NRT', 'KIX', 'DPS', 'CGK', 'MNL', 'KEF', 'LHR', 'CPH', 'ANC', 'MEX', 'BOG', 'AKL', 'HNL'].includes(a)) }), text: c => `${city(c.ap)}附近火山噴發，灰雲升至一萬公尺，會損傷發動機葉片。`, choices: c => [{ label: '暫停該機場航班', hint: '停飛 4 天', run() { addMod('close', 1, 4, '火山灰', { ap: c.ap }); rep(1.5); return `${city(c.ap)}航班因火山灰停飛`; } }, { label: '繞道低空進場', hint: '照飛，但機況快速耗損', run() { S().routes.filter(r => r.a === c.ap || r.b === c.ap).forEach(r => K.fleetOf(r).forEach(p => { p.cond = Math.max(20, p.cond - 35); })); return '航班維持，但發動機磨損嚴重'; } }] },
+      volcano: { kind: 'storm', title: '火山灰雲', w: .8, gap: 200, cond: () => apRand(a => ['CTS', 'HND', 'NRT', 'KIX', 'DPS', 'CGK', 'MNL', 'KEF', 'LHR', 'CPH', 'ANC', 'MEX', 'BOG', 'AKL', 'HNL'].includes(a)), make: () => ({ ap: apRand(a => ['CTS', 'HND', 'NRT', 'KIX', 'DPS', 'CGK', 'MNL', 'KEF', 'LHR', 'CPH', 'ANC', 'MEX', 'BOG', 'AKL', 'HNL'].includes(a)) }), text: c => `${city(c.ap)}附近火山噴發，灰雲升至一萬公尺，會損傷發動機葉片。`, choices: c => [{ label: '暫停該機場航班', hint: '停飛 4 天', run() { addMod('close', 1, 4, '火山灰', { ap: c.ap }); rep(1.5); return `${city(c.ap)}航班因火山灰停飛`; } }, { label: '繞道低空進場', hint: '照飛，但機況快速耗損', run() { S().routes.filter(r => r.a === c.ap || r.b === c.ap).forEach(r => K.fleetOf(r).forEach(p => { p.w.eng = Math.max(20, p.w.eng - 35); })); return '航班維持，但發動機磨損嚴重'; } }] },
       vip: {
         kind: 'good', title: '元首專機包機', w: 1.3, gap: 70, cond: () => S().rep >= 45 && plRand(), make: () => planeCtx(), text: c => `一國代表團想包下 ${c.reg} 出訪，要求落地必須平穩且準時。`,
         choices: c => [
@@ -115,7 +115,7 @@
       bargain: {
         kind: 'market', title: '二手機出清', w: 1.3, gap: 90, cond: () => S().planes.length >= 2, make: () => { const l = K.TYPES.filter(t => t.lv <= S().level); const t = l[Math.max(0, l.length - 1 - Math.floor(rnd(3)))]; return { type: t.id }; },
         text: c => `一家破產航空公司急售一架 ${TY[c.type].name}，機況七成，價格只要新機的 55%。`,
-        choices: c => { const p = Math.round(TY[c.type].price * .55) * 1e6; return [{ label: `買下（${wan(p)}）`, hint: '自有飛機，不用付租金', cost: p, run() { S().cash -= p; S().planes.push({ id: S().nid++, type: c.type, own: 'own', cabin: 'std', reg: K.reg(), route: null, at: S().hubs[0], leg: null, until: S().t, cond: 70, born: S().t - 8760 * 6, hrs: 0, prof: 0 }); return `買下二手 ${TY[c.type].name}`; } }, { label: '跳過', hint: '保留現金', run: () => '' }]; },
+        choices: c => { const p = Math.round(TY[c.type].price * .55) * 1e6; return [{ label: `買下（${wan(p)}）`, hint: '自有飛機，不用付租金', cost: p, run() { S().cash -= p; S().planes.push({ id: S().nid++, type: c.type, own: 'own', cabin: 'std', reg: K.reg(), route: null, at: S().hubs[0], leg: null, until: S().t, cond: 70, born: S().t - 8760 * 6, hrs: 21000, prof: 0, w: { eng: 58, gear: 66, avi: 74, cab: 52 }, aH: 200, cH: 1900 }); return `買下二手 ${TY[c.type].name}`; } }, { label: '跳過', hint: '保留現金', run: () => '' }]; },
       },
       subsidy: { kind: 'good', title: '觀光局開航補助', w: 1, gap: 90, cond: () => apRand(a => AP[a].tour > .7), make: () => ({ ap: apRand(a => AP[a].tour > .7) }), text: c => `${city(c.ap)}觀光局想吸引更多旅客，提供航空公司補助。`, choices: c => [{ label: '領取現金補助', hint: `收入 ${wan(cost(16e4))}`, run() { money(cost(16e4)); return `獲得補助 ${wan(cost(16e4))}`; } }, { label: '換成聯合行銷', hint: '該城市需求 +30%，40 天', run() { addMod('demand', 1.3, 40, '觀光行銷', { ap: c.ap }); return `${city(c.ap)}觀光行銷啟動`; } }] },
       cargo: { kind: 'good', title: '急件貨運訂單', w: 1.2, gap: 60, cond: () => S().planes.some(p => TY[p.type].seats > 250), text: () => '晶片廠需要在 48 小時內把一批設備送到海外，機腹貨艙價格飆漲。', choices: () => [{ label: '全力承接', hint: '貨運收入加倍 12 天', run() { addMod('cargo', 2.2, 12, '急件貨運'); return '機腹貨艙全滿'; } }] },

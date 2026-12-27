@@ -121,9 +121,9 @@
   const TY = Object.fromEntries(TYPES.map(t => [t.id, t]));
 
   const CABINS = {
-    dense: { name: '高密度', seat: 1.12, yield: .9, sat: -8, hint: '座位最多，票價較低' },
-    std: { name: '標準', seat: 1, yield: 1, sat: 0, hint: '兩艙等均衡配置' },
-    lux: { name: '豪華', seat: .78, yield: 1.3, sat: 10, hint: '商務艙加大，適合商務航線' },
+    dense: { name: '全經濟', share: 0 },
+    std: { name: '標準', share: .12 },
+    lux: { name: '豪華', share: .32 },
   };
   const LEVELS = [
     { lv: 1, name: '地區航空', pax: 0, hubs: 1, loan: 40e6 },

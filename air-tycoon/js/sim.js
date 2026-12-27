@@ -45,7 +45,7 @@
     const p = AP[a], q = AP[b], d = dist(a, b);
     const same = p.city === q.city ? 0 : 1;
     const near = clamp((d - 120) / 300, .15, 1);
-    return same * 19.5 * Math.sqrt((p.pax + 14) * (q.pax + 14)) * near / (1 + Math.pow(d / 8200, 1.3)) * (.85 + .3 * hash(a < b ? a + b : b + a));
+    return same * 17.5 * Math.sqrt((p.pax + 14) * (q.pax + 14)) * near / (1 + Math.pow(d / 8200, 1.3)) * (.85 + .3 * hash(a < b ? a + b : b + a));
   }
   function demand(r) {
     const m = date().getUTCMonth(), tour = (AP[r.a].tour + AP[r.b].tour) / 2;
@@ -53,52 +53,55 @@
     return baseDemand(r.a, r.b) * (1 + (SEASON[m] - 1) * tour * 1.5) * (1 + Math.min(.4, net * .035)) * [1, 1.1, 1.22][S.policy.ad] * mod('demand', r);
   }
   const rivalry = (a, b) => .55 + 1.1 * hash((a < b ? a + b : b + a) + 'c') + Math.min(.7, Math.sqrt(AP[a].pax * AP[b].pax) / 110);
-  function satOf(ty, cab) { return 50 + [-14, 0, 13][S.policy.service] + CABINS[cab].sat + (ty.comfort || 0); }
+  // 客艙：地板面積固定，商務艙一席約占經濟艙 2.2（窄體）或 3 席（廣體）
+  const shareOf = p => p.bz ?? CABINS[p.cabin || 'std'].share;
+  const layout = p => { const ty = TY[p.type], fl = ty.seats * 1.06, s = ty.id === 'AT76' ? Math.min(shareOf(p), .15) : shareOf(p), b = Math.round(fl * s / (ty.seats > 250 ? 3 : 2.2) / 2) * 2; return { b, e: Math.round(fl * (1 - s)) }; };
+  const satP = p => { const ty = TY[p.type], s = shareOf(p); return 50 + [-14, 0, 13][S.policy.service] + (s - .12) * 34 + (ty.comfort || 0) + (PT.sup('cater').q - 45) * .24 + (S.ops.morale - 62) * .16 + (p.w ? Math.min(0, p.w.cab - 60) * .35 : 0); };
+  const bizFrac = (a, b, d) => (.014 + .05 * (1 - (AP[a].tour + AP[b].tour) / 2)) * Math.min(1.7, .75 + d / 7000), bizX = d => 3.1 + Math.min(1.4, d / 6500);
+  // 天氣：以日期與地點決定，全遊戲一致
+  function weather(ap, t = S.t) {
+    const a = AP[ap], d = Math.floor(t / 12), h = hash(ap + d), w = hash(ap + d + 'w'), m = date(t).getUTCMonth(), win = a.lat > 0 ? m < 2 || m > 10 : m > 4 && m < 9, cl = S.mods.find(x => x.k === 'close' && x.ap === ap), cold = Math.abs(a.lat) > 38 && win, wet = Math.abs(a.lat) < 24 ? 1.35 : 1;
+    let k = 'clear'; if (cl) k = cl.label.includes('雪') ? 'snow' : cl.label.includes('火山') ? 'ash' : 'storm'; else if (h < .035 * wet) k = 'storm'; else if (h < .15 * wet) k = cold ? 'snow' : 'rain'; else if (h < .19 && Math.abs(a.lat) > 20) k = 'fog'; else if (h < .42) k = 'cloud';
+    return { k, n: { clear: '晴朗', cloud: '多雲', rain: '下雨', storm: '雷雨', fog: '大霧', snow: '降雪', ash: '火山灰' }[k], wind: Math.round(2 + w * 7 + (k === 'storm' ? 9 : k === 'rain' ? 3 : 0)) };
+  }
 
   // 每架飛機單程損益
   function legCost(ty, d, h, pax, seats, r) {
     const wide = ty.seats > 250;
     const fuelKg = ty.burn * (d + 150) * (.78 + .22 * pax / seats);
     return {
-      fuel: fuelKg * fuelPrice(), crew: h * (ty.seats * 5.5 + 250) * mod('crew', r),
-      maint: h * ty.seats * 4.4 * [.72, 1, 1.35][S.policy.maint],
-      port: ty.seats * 9 + 450, service: pax * (9 + d * .0016) * [.6, 1, 1.7][S.policy.service],
-      cargo: wide ? ty.seats / 300 * (ty.cargo || 1) * d * 1.05 * mod('cargo', r) : 0, fuelKg,
+      fuel: fuelKg * fuelPrice() * PT.sup('fuel').price, crew: h * (ty.seats * 5.2 + 230) * mod('crew', r),
+      maint: h * ty.seats * 1.9 * [.7, 1, 1.4][S.policy.maint],
+      port: (ty.seats * 9 + 450) * PT.sup('ground').price, service: pax * (9 + d * .0016) * [.6, 1, 1.7][S.policy.service] * PT.sup('cater').price,
+      cargo: wide ? ty.seats / 300 * (ty.cargo || 1) * d * 1.05 * mod('cargo', r) + PT.cargoPay() : 0, fuelKg,
     };
   }
   const fuelPrice = () => S.hedge && S.hedge.until > S.t ? S.hedge.price : S.fuel;
   const fixedDay = ty => 2200 + ty.seats * 20;
   // 廣體機頭等與商務艙比例高，平均票價較好
-  const mixOf = ty => ty.seats > 400 ? 1.34 : ty.seats > 250 ? 1.2 : 1;
-  const seatsOf = p => Math.round(TY[p.type].seats * CABINS[p.cabin].seat);
-  const cycleH = (ty, a, b) => blockTime(ty, a, b) + blockTime(ty, b, a) + 2 * (ty.turn + .55);
+  const mixOf = ty => ty.seats > 400 ? 1.2 : ty.seats > 250 ? 1.09 : 1;
+  const seatsOf = p => { const l = layout(p); return l.e + l.b; };
+  const cycleH = (ty, a, b) => blockTime(ty, a, b) + blockTime(ty, b, a) + 2 * (ty.turn + .55) * PT.sup('ground').turn;
 
-  // 需求 → 每日單向可載客數
-  function potential(r, fare, freq, sat) {
-    const attr = (.45 + S.rep / 90) * (.5 + sat / 100) * Math.pow(fare, -1.9) * Math.min(1.3, .72 + .13 * freq);
-    return demand(r) * Math.pow(fare, -.7) * attr / (attr + r.comp * mod('comp', r));
-  }
   const loadFactor = x => .965 * x / Math.pow(1 + x ** 6, 1 / 6);
+  // 每日單向載客：經濟、商務與旅行社包位三種客群
+  function loads(r, ce, cb, fare, freq, sat, mix = 1) {
+    const d = dist(r.a, r.b), D = demand(r) * PT.mulD(r), bf = Math.min(.45, bizFrac(r.a, r.b, d) * PT.mulB(r)), ref = fareRef(d), base = .45 + S.rep / 90, c = r.comp * mod('comp', r) * Math.pow(.88, S.rivals.filter(v => v.own > 50).length);
+    const aE = base * (.5 + sat / 100) * Math.pow(fare, -1.9) * Math.min(1.3, .72 + .13 * freq), aB = base * (.2 + sat / 66) * Math.pow(fare, -1.1) * Math.min(1.45, .62 + .19 * freq) * (.55 + .45 * S.otp / 85);
+    let pE = D * (1 - bf) * Math.pow(fare, -.7) * aE / (aE + c), pB = D * bf * Math.pow(fare, -.35) * aB / (aB + c); const b = cb ? cb * loadFactor(pB / cb) : 0; pE += Math.max(0, pB - b) * .45;
+    const bk = PT.block(r), blk = Math.min(bk.n, ce * .45), free = Math.max(1, ce - blk), e = free * loadFactor(pE / free);
+    return { e, b, blk, pax: e + b + blk * .9, lf: (e + b + blk) / (ce + cb), lb: cb ? b / cb : 0, rev: (e * fare * mix + b * bizX(d) * (1 - PT.disc(r)) * fare + blk * bk.rate) * ref };
+  }
+  function capOf(fleet, a, b) { let ce = 0, cb = 0, freq = 0, sat = 0, mix = 0; const l = fleet.map(p => { const ty = TY[p.type], f = 24 / cycleH(ty, a, b) * .95, y = layout(p), n = f * (y.e + y.b); ce += f * y.e; cb += f * y.b; freq += f; sat += satP(p) * n; mix += mixOf(ty) * n; return { ty, f, y, s: y.e + y.b, p }; }), n = ce + cb || 1; return { l, ce, cb, freq, sat: sat / n, mix: mix / n }; }
 
   // 一條航線由若干飛機執飛時的預估
   function estimate(a, b, fleet, fare = 1, route) {
-    const r = route || { a, b, id: '_', comp: rivalry(a, b) };
-    const d = dist(a, b); let cap = 0, freq = 0, sat = 0;
-    const info = fleet.map(p => { const ty = TY[p.type], cyc = cycleH(ty, a, b), f = 24 / cyc * .95, s = seatsOf(p); cap += f * s; freq += f; sat += satOf(ty, p.cabin); return { ty, f, s, p }; });
-    if (!fleet.length) return { profit: 0, lf: 0, rev: 0, cost: 0, pax: 0, legs: 0, dist: d };
-    const pot = potential(r, fare, freq, sat / fleet.length), lf = loadFactor(pot / cap);
-    let rev = 0, cost = 0, pax = 0, items = { fuel: 0, crew: 0, maint: 0, port: 0, service: 0, sales: 0, lease: 0, staff: 0 };
-    for (const x of info) {
-      const n = x.f * 2, px = x.s * lf, c = legCost(x.ty, d, blockTime(x.ty, a, b), px, x.s, r);
-      const tick = px * fareRef(d) * fare * CABINS[x.p.cabin].yield * mixOf(x.ty);
-      rev += n * (tick + c.cargo); pax += n * px;
-      for (const k of ['fuel', 'crew', 'maint', 'port', 'service']) items[k] += n * c[k];
-      items.sales += n * tick * .2; items.staff += fixedDay(x.ty);
-      if (x.p.own !== 'own') items.lease += x.ty.lease * 1e3 / 30;
-    }
-    for (const k in items) cost += items[k];
-    return { profit: rev - cost, lf, rev, cost, pax, legs: freq * 2, dist: d, items };
+    const r = route || { a, b, id: '_', comp: rivalry(a, b) }, d = dist(a, b); if (!fleet.length) return { profit: 0, lf: 0, rev: 0, cost: 0, pax: 0, legs: 0, dist: d };
+    const c = capOf(fleet, a, b), q = loads(r, c.ce, c.cb, fare, c.freq, c.sat, c.mix); let rev = q.rev * 2, cost = 0; const items = { fuel: 0, crew: 0, maint: 0, port: 0, service: 0, sales: q.rev * 2 * (.2 + PT.com()), lease: 0, staff: 0 };
+    for (const x of c.l) { const n = x.f * 2, px = q.pax * x.s / (c.ce + c.cb), k = legCost(x.ty, d, blockTime(x.ty, a, b), px, x.s, r); rev += n * k.cargo; for (const i of ['fuel', 'crew', 'maint', 'port', 'service']) items[i] += n * k[i]; items.maint += x.ty.seats * 95 + 900; items.staff += fixedDay(x.ty) * (1 + S.planes.length * .018); if (x.p.own !== 'own') items.lease += x.ty.lease * 1e3 / 30; }
+    for (const k in items) cost += items[k]; return { profit: rev - cost, lf: q.lf, lb: q.lb, biz: q.b, rev, cost, pax: q.pax * 2, legs: c.freq * 2, dist: d, items };
   }
+  function bestCabin(p, r) { let b = .12, v = -1e18; for (let s = 0; s <= .46; s += .05) { const f = [{ ...p, bz: s }], e = estimate(r.a, r.b, f, r.fare, r); if (e.profit > v) { v = e.profit; b = s; } } return +b.toFixed(2); }
   function bestFare(a, b, fleet, route) {
     let best = 1, bp = -1e18;
     for (let f = .7; f <= 1.61; f += .05) { const e = estimate(a, b, fleet, f, route); if (e.profit > bp) { bp = e.profit; best = f; } }
@@ -130,14 +133,21 @@
   // ---------- 狀態 ----------
   const REG = { 東亞: 'B-', 東南亞: '9V-', 南亞: 'VT-', 中東: 'A6-', 歐洲: 'G-', 北美: 'N', 拉丁美洲: 'PR-', 非洲: 'ZS-', 大洋洲: 'VH-' };
   function newGame({ name, hub, livery }) {
-    S = {
-      v: 1, name, hubs: [hub], cash: 14e6, debt: 0, t: 6, rep: 50, pax: 0, level: 1, planes: [], routes: [], mods: [],
+    S = upgrade({
+      v: 2, name, hubs: [hub], cash: 14e6, debt: 0, t: 6, rep: 50, pax: 0, level: 1, planes: [], routes: [], mods: [],
       fuel: FUEL0, hedge: null, policy: { maint: 1, service: 1, ad: 0 }, livery, goals: [], flags: {}, hist: [], today: { rev: 0, cost: 0, pax: 0 },
       news: [], evNext: 7, seen: {}, pending: null, nid: 1, landings: { n: 0, best: 0 }, lastLand: -99,
       rivals: [['極光聯合航空', '#5b7fd6', 9], ['金翼國際', '#c79a2c', 6], ['赤道快線', '#d1573a', 4], ['南十字航空', '#2f8f83', 3], ['銀河廉航', '#8a5ac2', 2]].map(([n, c, v]) => ({ n, c, v: v * 110e6 })),
-    };
+    });
     addNews(`${name}在${AP[hub].city}正式成立`);
     return S;
+  }
+  // 補齊新版欄位；舊存檔也走這裡
+  function upgrade(s) {
+    s.v = 2; const o = s.ops = s.ops || {}; o.bases = o.bases || {}; o.parts = { eng: 1, gear: 3, avi: 1, cab: 2, ...o.parts }; o.orders = o.orders || []; o.crew = { pilot: 0, cabin: 0, mech: 0, ...o.crew }; o.train = o.train || []; o.auto = { parts: true, maint: true, crew: true, ...o.auto }; o.morale = o.morale ?? 65;
+    s.sup = s.sup || {}; s.deals = s.deals || []; s.offers = s.offers || []; s.rel = s.rel || {}; s.cool = s.cool || {}; s.otp = s.otp ?? 84; s.story = s.story || { ch: 0, seen: -1 };
+    for (const p of s.planes) { if (!p.w) { p.w = { eng: p.cond, gear: p.cond, avi: 70 + p.cond * .3, cab: p.cond }; p.aH = p.hrs % 300; p.cH = Math.min(2600, p.hrs % 3200); } }
+    if (s.planes.length && !o.crew.pilot && !o.crew.cabin) { const keep = S; S = s; for (const k in o.crew) o.crew[k] = OP.need(k); S = keep; } return s;
   }
   function addNews(s, k = 'info') { S.news.unshift({ t: S.t, s, k }); S.news.length = Math.min(S.news.length, 40); emit('news', { s, k }); }
   function reg() {
@@ -150,8 +160,8 @@
     if (S.level < ty.lv) return { err: `需要達到「${LEVELS[ty.lv - 1].name}」` };
     if (S.cash < cost) return { err: '現金不足' };
     S.cash -= cost;
-    const p = { id: S.nid++, type, own, cabin, reg: reg(), route: null, at: S.hubs[0], leg: null, until: S.t, cond: 100, born: S.t, hrs: 0, day: 0, prof: 0 };
-    S.planes.push(p); if (ty.prestige) S.rep = clamp(S.rep + ty.prestige, 0, 100);
+    const p = { id: S.nid++, type, own, cabin, reg: reg(), route: null, at: S.hubs[0], leg: null, until: S.t, cond: 100, born: S.t, hrs: 0, day: 0, prof: 0, w: { eng: 100, gear: 100, avi: 100, cab: 100 }, aH: 0, cH: 0 };
+    S.planes.push(p); OP.autoCrew(); if (ty.prestige) S.rep = clamp(S.rep + ty.prestige, 0, 100);
     addNews(`${ty.name}（${p.reg}）加入機隊`, 'good');
     return { plane: p };
   }
@@ -182,11 +192,11 @@
         if (p.leg.arr > end) return;
         arrive(p); continue;
       }
-      if (p.shop) { if (p.shop > end) return; p.until = Math.max(p.until, p.shop); p.shop = 0; p.cond = 100; }
+      if (p.shop) { if (p.shop > end) return; p.until = Math.max(p.until, p.shop); p.shop = 0; OP.finish(p); }
       if (!p.route) return;
       if (p.until > end) return;
       const r = routeOf(p); if (!r) { p.route = null; return; }
-      if (p.cond < 34) { p.shop = p.until + 36 + TY[p.type].seats * .12; addNews(`${p.reg} 進廠定期維修`); continue; }
+      if (p.ok !== p.until) { const w = OP.release(p); if (w < 0) continue; if (w > 0) { p.until = w; continue; } p.ok = p.until; const cr = Math.min(OP.ratio('pilot'), OP.ratio('cabin')); if (cr < .97 && Math.random() > cr) { p.until += 5; p.held = '等待機組'; S.rep = clamp(S.rep - .04, 0, 100); S.otp += (0 - S.otp) / (24 + S.planes.length * 9); continue; } }
       const from = p.at === r.b ? r.b : r.a, to = from === r.a ? r.b : r.a;
       const closed = S.mods.find(m => m.k === 'close' && (m.ap === from || m.ap === to));
       if (closed) { p.until = Math.min(closed.until + rnd(2), p.until + 6); p.held = closed.label; if (p.until > end) return; continue; }
@@ -197,22 +207,15 @@
   }
   function arrive(p) {
     const r = routeOf(p), ty = TY[p.type], L = p.leg; p.leg = null; p.at = L.to;
-    const h = L.arr - L.dep, d = dist(L.from, L.to), seats = seatsOf(p);
-    const fl = fleetOf(r); let cap = 0, freq = 0, sat = 0;
-    for (const q of fl) { const f = 24 / cycleH(TY[q.type], r.a, r.b) * .95; cap += f * seatsOf(q); freq += f; sat += satOf(TY[q.type], q.cabin); }
-    const lf = clamp(loadFactor(potential(r, r.fare, freq, sat / fl.length) / cap) * rnd(.9, 1.1), .02, 1);
-    const pax = Math.round(seats * lf), c = legCost(ty, d, h, pax, seats, r);
-    const tick = pax * fareRef(d) * r.fare * CABINS[p.cabin].yield * mixOf(ty), rev = tick + c.cargo;
-    const cost = c.fuel + c.crew + c.maint + c.port + c.service + tick * .2;
-    book(rev, cost, pax); S.pax += pax;
-    r.cur.rev += rev; r.cur.cost += cost; r.cur.pax += pax; r.cur.seats += seats;
-    p.dayProf = (p.dayProf || 0) + rev - cost; p.hrs += h; p.lastLf = lf;
-    p.cond -= h * .085 * [1.45, 1, .72][S.policy.maint];
-    let turn = ty.turn + .55;
-    // 延誤：保養愈差愈常發生
-    if (Math.random() < .035 * [1.8, 1, .55][S.policy.maint] * (1.6 - p.cond / 100)) { turn += rnd(1, 5); S.rep = clamp(S.rep - .12, 0, 100); p.late = S.t; }
+    const h = L.arr - L.dep, d = dist(L.from, L.to), c = capOf(fleetOf(r), r.a, r.b), q = loads(r, c.ce, c.cb, r.fare, c.freq, c.sat, c.mix), seats = seatsOf(p), k = seats / (c.ce + c.cb), nz = Math.min(rnd(.9, 1.1), 1 / Math.max(q.lf, .02));
+    const pax = Math.round(q.pax * k * nz), C = legCost(ty, d, h, pax, seats, r), tick = q.rev * k * nz, rev = tick + C.cargo, cost = C.fuel + C.crew + C.maint + C.port + C.service + tick * (.2 + PT.com());
+    book(rev, cost, pax); S.pax += pax; r.cur.rev += rev; r.cur.cost += cost; r.cur.pax += pax; r.cur.seats += seats;
+    p.dayProf = (p.dayProf || 0) + rev - cost; p.hrs += h; p.lastLf = pax / seats; p.lastLb = q.lb; OP.wear(p, h, pax / seats);
+    let turn = (ty.turn + .55) * PT.sup('ground').turn; const wx = weather(L.to, L.arr).k, hp = OP.health(p), pr = .045 + Math.max(0, 70 - hp) * .004 + { storm: .5, fog: .3, snow: .26, rain: .06, ash: .6 }[wx] * 1 || 0;
+    let late = Math.random() < clamp((Number.isFinite(pr) ? pr : .05) * (1.45 - PT.sup('ground').q / 110) * (1.35 - S.ops.morale / 180) + .05 + (1 - Math.min(1, OP.ratio('mech'))) * .2 + (S.policy.maint === 0 ? .05 : S.policy.maint === 2 ? -.03 : 0), .01, .9);
+    if (late) { turn += rnd(.6, 4); S.rep = clamp(S.rep - .05, 0, 100); p.late = S.t; } S.otp += ((late ? 0 : 100) - S.otp) / (24 + S.planes.length * 9);
     p.until = L.arr + turn;
-    emit('arrive', { p, r, to: L.to, net: rev - cost, pax });
+    emit('arrive', { p, r, to: L.to, net: rev - cost, pax, late, wx });
   }
 
   function dayEnd() {
@@ -232,10 +235,10 @@
     S.fuel = clamp(S.fuel + (FUEL0 * mod('fuel', {}) - S.fuel) * .06 + rnd(-.018, .018), .45, 1.9);
     // 聲望向目標值靠攏
     let sat = 50; const act = S.planes.filter(p => p.route);
-    if (act.length) sat = act.reduce((s, p) => s + satOf(TY[p.type], p.cabin), 0) / act.length;
-    const target = clamp(sat + [-9, 2, 10][S.policy.maint] + [0, 3, 7][S.policy.ad] + Math.min(12, S.routes.length * .6), 5, 98);
+    if (act.length) sat = act.reduce((s, p) => s + satP(p), 0) / act.length;
+    const target = clamp(sat + (S.otp - 80) * .55 + [-6, 1, 5][S.policy.maint] + [0, 3, 7][S.policy.ad] + Math.min(12, S.routes.length * .6), 5, 98);
     S.rep = clamp(S.rep + (target - S.rep) * .02, 0, 100);
-    S.mods = S.mods.filter(m => m.until > S.t);
+    S.mods = S.mods.filter(m => m.until > S.t); OP.day(); PT.day(); for (const v of S.rivals) if (v.own) book(v.v * v.own / 100 * .00016, 0);
     for (const v of S.rivals) v.v *= 1 + rnd(-.004, .0085) * (v.v > 6e9 ? .3 : 1);
     const nx = LEVELS[S.level]; if (nx && S.pax >= nx.pax) { S.level++; addNews(`升格為「${nx.name}」`, 'good'); emit('level', nx); }
     if (S.cash < 0) { S.red = (S.red || 0) + 1; if (S.red === 1) addNews('現金見底，請借款或處分飛機', 'bad'); if (S.red > 30 && !S.flags.bail) emit('broke'); } else S.red = 0;
@@ -262,6 +265,8 @@
   const scale = () => Math.max(1, S.planes.length) ** .8;
   const E = root.EVENTS_SRC || (typeof module !== 'undefined' ? require('./events.js') : null);
   const EV = E({ get S() { return S; }, AP, AIRPORTS, TY, TYPES, addMod, rep, money, scale, rnd, pick, clamp, dist, routeOf, fleetOf, addNews, date, resale, reg });
+  const PT = (root.PARTNERS_SRC || require('./partners.js'))({ get S() { return S; }, AP, TY, clamp, rnd, pick, book, addNews, emit, capTo: ap => S.routes.filter(r => r.a === ap || r.b === ap).reduce((s, r) => { const c = capOf(fleetOf(r), r.a, r.b); return s + c.ce + c.cb; }, 0) });
+  const OP = (root.OPS_SRC || require('./ops.js'))({ get S() { return S; }, AP, TY, clamp, rnd, book, addNews, emit, sup: k => PT.sup(k), ally: () => PT.act('ally').length > 0 });
   function trigger(day, force) {
     const list = Object.entries(EV).filter(([id, e]) => (!e.cond || e.cond()) && (day - (S.seen[id] ?? -999)) > (e.gap || 60));
     let id = force; if (!id) { let w = list.reduce((s, [, e]) => s + (e.w || 1), 0) * Math.random(); for (const [k, e] of list) { w -= e.w || 1; if (w <= 0) { id = k; break; } } }
@@ -275,27 +280,12 @@
 
   // ---------- 目標 ----------
   const month = () => S.hist.slice(-30).reduce((s, h) => s + h.rev - h.cost, 0);
-  const GOALS = [
-    { id: 'route', t: '開闢第一條航線', tip: '點下方「開航線」，選推薦航線即可', r: 5e5, ok: () => S.routes.length > 0, go: 'new' },
-    { id: 'watch', t: '跟飛一架自家飛機', tip: '在機隊點選飛機，再按「跟飛」', r: 5e5, ok: () => S.flags.watch, go: 'fleet' },
-    { id: 'livery', t: '設計專屬塗裝', tip: '公司頁面 → 塗裝設計', r: 5e5, ok: () => S.flags.livery, go: 'livery' },
-    { id: 'three', t: '擁有 3 架飛機', tip: '租機只需 3 個月押金', r: 1e6, ok: () => S.planes.length >= 3, go: 'market' },
-    { id: 'land', t: '親手降落一次，拿到 60 分', tip: '飛機頁面 →「手動降落」', r: 1e6, ok: () => S.landings.best >= 60, go: 'land' },
-    { id: 'r5', t: '經營 5 條航線', tip: '從同一樞紐出發的航線會互相帶來轉機客', r: 2e6, ok: () => S.routes.length >= 5, go: 'new' },
-    { id: 'lv2', t: '升格區域航空', tip: '累計載客 8 萬人次', r: 3e6, ok: () => S.level >= 2, go: 'company' },
-    { id: 'm3', t: '30 天獲利達 300 萬', tip: '檢查航線票價與載客率', r: 3e6, ok: () => month() >= 3e6, go: 'routes' },
-    { id: 'hub2', t: '設立第二樞紐', tip: '在地圖點選機場 → 設為樞紐', r: 4e6, ok: () => S.hubs.length >= 2, go: 'map' },
-    { id: 'rep', t: '聲望達到 70', tip: '提升服務與保養等級', r: 4e6, ok: () => S.rep >= 70, go: 'company' },
-    { id: 'wide', t: '引進第一架廣體機', tip: '升到國際航空後解鎖', r: 6e6, ok: () => S.planes.some(p => TY[p.type].seats > 250), go: 'market' },
-    { id: 'long', t: '開闢 8,000 公里以上航線', tip: '需要 A321XLR 以上機型', r: 8e6, ok: () => S.routes.some(r => dist(r.a, r.b) >= 8000), go: 'new' },
-    { id: 'f15', t: '機隊達到 15 架', tip: '用獲利持續擴張', r: 12e6, ok: () => S.planes.length >= 15, go: 'market' },
-    { id: 'queen', t: '引進 747-8 或 A380', tip: '國家旗艦等級解鎖', r: 25e6, ok: () => S.planes.some(p => TY[p.type].lv === 5), go: 'market' },
-    { id: 'top', t: '公司估值登上第一', tip: '公司頁面可看排行榜', r: 50e6, ok: () => rank()[0].me, go: 'company' },
-  ];
-  const goal = () => GOALS.find(g => !S.goals.includes(g.id));
-  function checkGoal() { const g = goal(); if (g && g.ok()) { S.goals.push(g.id); S.cash += g.r; addNews(`達成目標：${g.t}`, 'good'); emit('goal', g); return g; } }
-  const value = () => S.cash - S.debt + S.planes.reduce((s, p) => s + resale(p), 0) + Math.max(0, month()) * 8;
+  const value = () => S.cash - S.debt + S.rivals.reduce((s, v) => s + v.v * (v.own || 0) / 100, 0) + Object.values(S.ops.bases).reduce((s, l) => s + [0, 3e6, 15e6, 55e6][l], 0) + S.planes.reduce((s, p) => s + resale(p), 0) + Math.max(0, month()) * 8;
   const rank = () => [...S.rivals.map(r => ({ n: r.n, c: r.c, v: r.v })), { n: S.name, v: value(), me: true }].sort((a, b) => b.v - a.v);
+
+  const ST = (root.STORY_SRC || require('./story.js'))({ get S() { return S; }, AP, TY, addNews, emit, addMod, dist, month: () => month(), rank: () => rank() });
+  function buyStake(i, pc = 10) { const v = S.rivals[i], own = v.own || 0, c = Math.round(v.v * pc / 100 * (1.15 + own * .004)); if (S.cash < c) return { err: '現金不足' }; if (own >= 100) return { err: '已完全持有' }; S.cash -= c; v.own = Math.min(100, own + pc); if (own <= 50 && v.own > 50) { addNews(`取得${v.n}經營權，全球競爭壓力下降`, 'good'); S.rep = Math.min(100, S.rep + 6); } return { c }; }
+  const stakeCost = (i, pc = 10) => { const v = S.rivals[i]; return v.v * pc / 100 * (1.15 + (v.own || 0) * .004); };
 
   function progress(p) { return p.leg ? clamp((S.t - p.leg.dep) / (p.leg.arr - p.leg.dep), 0, 1) : 0; }
   function routeAvg(r) {
@@ -304,7 +294,7 @@
   }
   const api = {
     get S() { return S; }, set S(v) { S = v; }, on: f => listeners.push(f), newGame, advance, offline, dist, bearing, blockTime, fareRef, date, demand, baseDemand, estimate, bestFare, canFly, openCost, hubCost, recommend,
-    getPlane, dropPlane, resale, openRoute, closeRoute, assign, routeOf, fleetOf, seatsOf, cycleH, lvInfo, fuelPrice, FUEL0, EV, trigger, eventView, choose, finishGame, GOALS, goal, checkGoal, month, value, rank, progress, routeAvg, satOf, addNews, book, clamp,
+    getPlane, dropPlane, resale, openRoute, closeRoute, assign, routeOf, fleetOf, seatsOf, cycleH, lvInfo, fuelPrice, FUEL0, EV, trigger, eventView, choose, finishGame, goal: () => ST.goal(), checkGoal: () => ST.check(), month, OP, PT, ST, upgrade, weather, layout, shareOf, satP, bestCabin, loads, buyStake, stakeCost, value, rank, progress, routeAvg,  addNews, book, clamp,
     addHub(id) { const c = hubCost(id); if (S.hubs.length >= lvInfo().hubs) return { err: `目前等級最多 ${lvInfo().hubs} 個樞紐` }; if (S.cash < c) return { err: '現金不足' }; S.cash -= c; S.hubs.push(id); addNews(`${AP[id].city}成為新樞紐`, 'good'); return {}; },
     borrow(x) { x = Math.min(x, lvInfo().loan - S.debt); if (x <= 0) return { err: '已達借款上限' }; S.debt += x; S.cash += x; return {}; },
     repay(x) { x = Math.min(x, S.debt, S.cash); if (x <= 0) return { err: '沒有可償還的金額' }; S.debt -= x; S.cash -= x; return {}; },

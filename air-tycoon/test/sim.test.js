@@ -1,8 +1,8 @@
 // 自動玩家：驗證模擬不會崩潰，並觀察成長曲線。執行：node test/sim.test.js
 const S = require('../js/sim.js'), D = require('../js/data.js'), assert = require('assert');
-function play(hub, days, log) {
+function play(hub, days, log, manual) {
   S.newGame({ name: '測試航空', hub, livery: {} });
-  const seen = {};
+  const seen = {}, st = { deals: 0, walk: 0, aog: 0, ch: [] }; if (manual) S.S.ops.auto = { parts: false, maint: false, crew: false };
   for (let d = 0; d < days; d++) {
     S.advance(24);
     while (S.S.pending) {
@@ -10,8 +10,14 @@ function play(hub, days, log) {
       const ok = v.choices.map((c, i) => i).filter(i => !v.choices[i].off); const i = ok[Math.floor(Math.random() * ok.length)];
       if (v.choices[i].game) S.finishGame(Math.random() * 100); else S.choose(i);
     }
-    S.checkGoal();
-    if (d % 3 === 0) {
+    while (S.checkGoal()); const nx = S.ST.next(); if (nx) st.ch.push(`${nx.id || nx}@${d}`); S.S.flags.watch = S.S.flags.livery = S.S.flags.inspect = 1; S.S.landings.best = 70;
+    for (const o of [...S.S.offers]) { for (let i = 0; i < 4; i++) { const f = .75 - i * .15, r = S.PT.propose(o, Object.fromEntries(S.PT.lever(o).map(l => [l.k, l.lo + (l.hi - l.lo) * f]))); if (r.ok) { st.deals++; break; } if (r.walk) { st.walk++; break; } } }
+    if (d % 60 === 40) for (const id of ['f1', 'c1', 'g2', 'p2']) if (!S.S.sup[S.PT.by(id).cat]) { const o = S.PT.supOffer(id); for (let i = 0; i < 4; i++) { const r = S.PT.propose(o, Object.fromEntries(S.PT.lever(o).map(l => [l.k, l.lo + (l.hi - l.lo) * (.6 - i * .15)]))); if (r.ok || r.walk) break; } }
+    { const h = S.S.hubs[0], b = S.OP.base(h), c = b < 3 && S.OP.BASE[b + 1].cost; if (c && S.S.cash > c * 1.6 + 4e6 && S.S.planes.length > 3) S.OP.upgrade(h); }
+    st.aog += S.S.planes.filter(p => p.aog).length;
+    if (manual) { for (const k in S.OP.CREW) { const n = S.OP.need(k) * 1.03 - S.S.ops.crew[k] - S.OP.training(k); if (n > 0) S.OP.hire(k, Math.ceil(n)); } for (const k in S.OP.PARTS) if (S.S.ops.parts[k] + S.S.ops.orders.filter(x => x.k === k).length < S.OP.minStock(k)) S.OP.order(k, 2); for (const p of S.S.planes) { if (!p.job && !p.plan && S.OP.useC(p) > .88) p.plan = 'C'; else if (!p.job && !p.plan && S.OP.useA(p) > .85) p.plan = 'A'; if (p.aog && !p.aog.eta) S.OP.aogFix(p, 'own'); } }
+    if (S.S.level >= 5 && d % 20 === 0 && S.S.cash > S.stakeCost(4) * 2) S.buyStake(4);
+    if (d % 3 === 0) { const R = S.S.routes[d % Math.max(1, S.S.routes.length)]; if (R) for (const p of S.fleetOf(R)) p.bz = S.bestCabin(p, R);
       for (const r of [...S.S.routes]) { const a = S.routeAvg(r), fl = S.fleetOf(r); r.fare = S.bestFare(r.a, r.b, fl, r); if (a && r.d.length > 10 && a.profit < 0) { const p = fl[0]; S.closeRoute(r); } }
       const idle = S.S.planes.find(p => !p.route);
       const types = D.TYPES.filter(t => t.lv <= S.S.level); let best = null;
@@ -20,14 +26,17 @@ function play(hub, days, log) {
       else if (idle) S.dropPlane(idle);
     }
     assert(Number.isFinite(S.S.cash) && Number.isFinite(S.S.rep));
-    if (log && (d % 30 === 29)) console.log(hub, 'day', d + 1, 'cash', (S.S.cash / 1e6).toFixed(1) + 'M', 'fleet', S.S.planes.length, 'lv', S.S.level, 'pax', Math.round(S.S.pax / 1e3) + 'k', 'month', (S.month() / 1e6).toFixed(1) + 'M', 'rep', S.S.rep.toFixed(0), 'goal', S.goal()?.id, 'rank', S.rank().findIndex(x => x.me) + 1);
+    if (log && (d % 30 === 29)) console.log(hub, 'day', d + 1, 'cash', (S.S.cash / 1e6).toFixed(1) + 'M', 'fleet', S.S.planes.length, 'lv', S.S.level, 'pax', Math.round(S.S.pax / 1e3) + 'k', 'month', (S.month() / 1e6).toFixed(1) + 'M', 'rep', S.S.rep.toFixed(0), 'goal', S.goal()?.id, 'rank', S.rank().findIndex(x => x.me) + 1, 'otp', S.S.otp.toFixed(0), 'mor', S.S.ops.morale.toFixed(0), 'ch', S.S.story.ch + 1, 'base', S.OP.base(hub));
   }
+  if (log) console.log(hub, manual ? '手動' : '代管', JSON.stringify(st));
   return seen;
 }
 const all = {};
-for (const h of (process.argv[2] || 'TPE,LHR,KHH,SYD').split(',')) Object.entries(play(h, 360, true)).forEach(([k, v]) => all[k] = (all[k] || 0) + v);
+for (const h of (process.argv[2] || 'TPE,LHR,KHH,SYD').split(',')) Object.entries(play(h, 360, true, process.argv[3] === 'manual')).forEach(([k, v]) => all[k] = (all[k] || 0) + v);
 console.log('事件觸發', all); 
 const miss = Object.keys(S.EV).filter(k => !all[k]); console.log('未觸發', miss);
 // 每個事件的每個選項都要能執行
 S.S.hubs.push('HND'); for (const id in S.EV) for (let i = 0; i < 3; i++) { S.S.pending = null; let g = 0; do { S.trigger(1e4 + i, id); } while (!S.S.pending && g++ < 30); const v = S.eventView(); if (!v || !v.choices[i]) { S.S.pending = null; continue; } const c = v.choices[i]; c.game ? S.finishGame([20, 45, 90][i]) : S.choose(i); }
+// 舊版存檔要能升級
+{ S.newGame({ name: '舊檔', hub: 'TPE', livery: {} }); const o = S.S; for (const k of ['ops', 'sup', 'deals', 'offers', 'rel', 'cool', 'otp', 'story']) delete o[k]; o.v = 1; o.planes = [{ id: 1, type: 'A20N', own: 'lease', cabin: 'lux', reg: 'B-1', route: null, at: 'TPE', leg: null, until: 0, cond: 60, born: 0, hrs: 900, prof: 0, shop: 50 }]; o.nid = 5; S.S = S.upgrade(JSON.parse(JSON.stringify(o))); const r = S.openRoute('TPE', 'HND').route; S.assign(S.S.planes[0], r); S.S.planes[0].shop = 50; S.advance(24 * 40); assert(Number.isFinite(S.S.cash) && S.S.planes[0].hrs > 900 && S.S.ops.crew.pilot > 0, '舊存檔升級'); }
 console.log('OK');

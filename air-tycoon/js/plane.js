@@ -289,7 +289,7 @@
 
     const mats = [paint, wingM, finM, cowl, white, chrome, dark, hot, glass, rubber, steel];
     G.userData = {
-      ty, groundY: gy, L, R, span: g.span, ...Rw, gear, engines: Rw.fans.map(f => f.parent.position.clone()), wingPos: V(b * .45, wingY(.45), LE(.45)), paint, tx,
+      ty, groundY: gy, gearPos: V(gx, gy + wr * 1.6, mz), L, R, span: g.span, ...Rw, gear, engines: Rw.fans.map(f => f.parent.position.clone()), wingPos: V(b * .45, wingY(.45), LE(.45)), paint, tx,
       night(k) { paint.emissiveIntensity = k * 1.5; finM.emissiveIntensity = k * .38; const s = .35 + k * .65; for (const n of Rw.tips) n.material.opacity = s; tl.material.opacity = s; },
       set(o) { // flap 0..1、gear 0..1、spoil 0..1、light
         if (o.flap !== undefined) for (const f of Rw.flaps) { const u = f.userData; f.quaternion.setFromAxisAngle(u.ax, -o.flap * .6); f.position.copy(u.base); f.position.z -= o.flap * u.c * .1; f.position.y -= o.flap * u.c * .035; }
