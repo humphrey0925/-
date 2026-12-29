@@ -110,7 +110,7 @@
       if (this.wx.k === 'storm') { this.nextF -= dt; if (this.nextF < 0) { this.flash = 1; this.nextF = 3 + Math.random() * 7; this.onFlash && this.onFlash(); } } this.flash *= Math.exp(-dt * 7); this.env.light.intensity = (this.li ??= this.env.light.intensity) * 1 + this.flash * 5; this.li = this.env.light.intensity - this.flash * 5; this.env.u.time.value = this.t; this.cl.u.tr.value += dt * 6; for (const s of [...this.smoke]) { const u = s.userData; u.t += dt; s.position.addScaledVector(u.v, dt); u.v.multiplyScalar(Math.exp(-dt * 1.6)); s.scale.setScalar(1.6 + u.t * 7); s.material.opacity = Math.max(0, .7 - u.t * .45); if (u.t > 1.6) { this.scene.remove(s); this.smoke.splice(this.smoke.indexOf(s), 1); } } this.env.follow(this.ac.position, this.ac.userData.span * .7); }
 
     // 停機坪
-    park(p, ap, date, S) { const ac = this.setup(p, ap, date, S), u = ac.userData; u.set({ flap: 0, gear: 1, spoil: 0, light: false }); ac.position.set(505 - u.L / 2 - 4, this.gy, this.gates[3]); ac.rotation.set(0, PI / 2, 0); this.mode = 'park'; this.orb.az = -.55; this.orb.el = .17; this.orb.min = .02; }
+    park(p, ap, date, S) { const ac = this.setup(p, ap, date, S), u = ac.userData; u.set({ flap: 0, gear: 1, spoil: 0, light: false }); ac.position.set(505 - u.L / 2 - 4, this.gy, this.gates[3]); ac.rotation.set(0, PI / 2, 0); this.mode = 'park'; this.orb.az = -.14; this.orb.el = .13; this.orb.d = 1; this.orb.min = .02; }
     parkTick(dt) { this.common(dt); this.ac.userData.tick(dt, this.t, .0); this.lens(34); this.orb.el = Math.max(this.orb.el, .03); this.orb.tick(dt, V(this.ac.position.x, this.gy * .95, this.ac.position.z), this.ac.userData.L, this.cam.aspect, .04); }
 
     // 起飛動畫
