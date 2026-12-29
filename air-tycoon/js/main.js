@@ -59,6 +59,7 @@
     if (k === 'level') { UI.modal('good', `<header><h2>升格為「${v.name}」</h2></header><div><p>解鎖機型：${DATA.TYPES.filter(t => t.lv === v.lv).map(t => t.name).join('、') || '更多樞紐'}。樞紐上限提高到 ${v.hubs} 個，貸款額度提高到 ${UI.usd(v.loan)}。</p><button class="btn pri" data-k>繼續</button></div>`, m => m.querySelector('[data-k]').onclick = UI.mclose); SOUND.cash(); }
     if (k === 'aog' && !sim.S.ops.auto.maint) { SOUND.alert(); UI.toast(`${v.reg} 停機待料`, '處理', () => UI.open('plane', v.id)); }
     if (k === 'delay' && !S0().pending) UI.delayToast(v); if (k === 'risk') UI.riskToast(v); if (k === 'breach') UI.breach(v); if (k === 'job' && ['globe', 'studio'].includes(A.mode)) UI.jobToast(v);
+    if (['rival', 'right', 'meet', 'award', 'month'].includes(k)) UI.comp(k, v);
     if (k === 'offer') UI.toast(`${sim.PT.by(v.pid).n}想談合作`, '查看', () => UI.go.biz());
     if (k === 'broke') { const S = sim.S; S.flags.bail = 1; S.cash = 5e6; S.debt += 8e6; UI.toast('政府紓困 500 萬，但負債增加 800 萬。這是唯一一次。'); }
     if (k === 'news' && v.k === 'bad') UI.toast(v.s);

@@ -12,6 +12,7 @@
     const planeCtx = f => { const p = plRand(f); if (!p) return null; const r = K.routeOf(p); return { p: p.id, reg: p.reg, type: p.type, ap: p.leg ? p.leg.to : p.at, r: r.id }; };
     const mon = () => K.date().getUTCMonth() + 1;
     const FIND = [['右翼後樑有一道 8 公分的裂紋', '還在容許值邊緣，但我睡不著', 'air', 620], ['二號發動機第三級葉片缺了一角', '像是吸進了碎石', 'eng', 980], ['主起落架油壓管在滲油', '現在是一滴一滴，哪天就是一整灘', 'gear', 420], ['一條航電線束被磨到露出銅線', '冒煙之前發現算運氣好', 'avi', 460], ['客艙地板下積水腐蝕', '廚房漏水漏了好幾個月', 'cab', 300], ['尾翼蒙皮有雷擊燒痕', '旁邊的鉚釘也鬆了六顆', 'air', 520]];
+    const osk = () => { const h = K.RT.homes(), o = new Set(); for (const r of S().routes) { const k = K.RT.pair(r.a, r.b); if (!K.RT.open(k)) o.add(k); } for (const x of ['CN', 'IN', 'ID', 'PH', 'VN']) for (const y of h) { const k = K.RT.key(x, y); if (x !== y && !K.RT.open(k)) o.add(k); } return [...o]; };
     return {
       finding: {
         kind: 'people', title: '檢修發現問題', w: 0, make: () => { const c = planeCtx(); return c && { ...c, f: Math.floor(rnd(6)) }; }, text: c => { const f = FIND[c.f]; return `老秦來電：「${c.reg} 檢查到一半，${f[0]}。${f[1]}」`; },
@@ -90,7 +91,7 @@
       },
       holiday: { kind: 'good', title: '連假訂位湧入', w: 1.4, gap: 70, text: () => '長假將至，訂位系統流量創新高，客服電話滿線。', choices: () => [{ label: '加開促銷艙位', hint: '全網需求 +20%，10 天', run() { addMod('demand', 1.2, 10, '連假旺季'); return '連假航班幾乎滿座'; } }, { label: '加派客服人力', hint: `花費 ${wan(cost(5e4))}，需求 +12%、聲望上升`, cost: cost(5e4), run() { money(-cost(5e4)); addMod('demand', 1.12, 10, '連假旺季'); rep(2.5); return '客服零等待獲得好評'; } }] },
       pricewar: {
-        kind: 'market', title: '對手削價競爭', w: 1.8, gap: 40, cond: () => rtRand(), make: () => { const r = rtRand(); return { r: r.id, ap: r.b, v: pick(S().rivals).n }; },
+        kind: 'market', title: '對手削價競爭', w: 1.4, gap: 50, cond: () => rtRand(r => K.RV.on(r.a, r.b).length), make: () => { const r = rtRand(r => K.RV.on(r.a, r.b).length); return { r: r.id, ap: r.b, v: K.RV.on(r.a, r.b)[0].v.n }; },
         text: c => { const r = rt(c.r); return `${c.v}在${r ? rn(r) : '你的航線'}推出半價機票，準備搶走你的客人。`; },
         choices: c => [
           { label: '跟進降價', hint: '票價降 15%，保住客源', run() { const r = rt(c.r); if (r) r.fare = +clamp(r.fare * .85, .6, 1.8).toFixed(2); addMod('comp', 1.15, 20, '價格戰', { route: c.r }); return '跟進降價守住市占'; } },
@@ -98,7 +99,7 @@
           { label: '不予理會', hint: '該航線競爭大增 25 天', run() { addMod('comp', 1.7, 25, '價格戰', { route: c.r }); return '部分旅客轉向對手'; } },
         ],
       },
-      rivalExit: { kind: 'good', title: '對手退出航線', w: 1, gap: 60, cond: () => rtRand(), make: () => { const r = rtRand(); return { r: r.id, ap: r.b, v: pick(S().rivals).n }; }, text: c => { const r = rt(c.r); return `${c.v}宣布停飛${r ? rn(r) : '一條航線'}，釋出大量客源。`; }, choices: c => [{ label: '接收旅客', hint: '競爭永久降低', run() { const r = rt(c.r); if (r) r.comp *= .65; return '順利接收對手旅客'; } }] },
+      rivalExit: { kind: 'good', title: '對手退出航線', w: .6, gap: 80, cond: () => rtRand(r => K.RV.on(r.a, r.b).length), make: () => { const r = rtRand(r => K.RV.on(r.a, r.b).length); return { r: r.id, ap: r.b, v: K.RV.on(r.a, r.b)[0].v.n }; }, text: c => { const r = rt(c.r); return `${c.v}宣布停飛${r ? rn(r) : '一條航線'}，釋出大量客源。`; }, choices: c => [{ label: '接收旅客', hint: '競爭永久降低', run() { const r = rt(c.r); if (r) { r.comp *= .8; for (const x of K.RV.on(r.a, r.b)) if (x.v.n === c.v) x.v.routes = x.v.routes.filter(y => y !== x.r); } return '順利接收對手旅客'; } }] },
       strike: {
         kind: 'people', title: '空服員醞釀罷工', w: 1.3, gap: 120, cond: () => S().planes.length >= 4, text: () => '工會要求提高過夜津貼，否則下週投票罷工。',
         choices: () => [
@@ -118,6 +119,7 @@
         landed(c, s) { if (s >= 60) { const m = cost(3e5 + s * 5e3); money(m); rep(4); return `落地絲滑，獲得報酬 ${wan(m)}`; } rep(-3); return '落地不夠平穩，對方拒付尾款'; },
       },
       inspect: { kind: 'people', title: '民航局突擊檢查', w: 1.2, gap: 90, text: () => '查核人員抵達維修棚廠，要求調閱全部適航紀錄。', choices: () => [{ label: '全力配合', hint: '結果取決於保養等級', run() { const m = S().policy.maint; if (m === 2 || (m === 1 && Math.random() < .75)) { rep(4); return '檢查全數合格，獲頒飛安獎章'; } const f = cost(m ? 1e5 : 3e5); money(-f); rep(m ? -2 : -6); return `查出缺失，罰款 ${wan(f)}`; } }, { label: '先停飛自查一天', hint: '損失一天營收，保證過關', run() { S().planes.forEach(p => { if (p.route) p.until = Math.max(p.until, S().t + 24); }); rep(2); return '自查後順利通過檢查'; } }] },
+      openSky: { kind: 'good', title: '雙邊航權談判', w: 1.1, gap: 70, cond: () => osk().length, make: () => ({ k: pick(osk()) }), text: c => `主管機關即將與對方談判${K.RT.pname(c.k)}航權，想聽聽業者的意見。`, choices: c => [{ label: '出資贊助談判代表團', hint: `花費 ${wan(cost(12e4))}，每日 +8 班`, cost: cost(12e4), run() { money(-cost(12e4)); S().rights[c.k] = (S().rights[c.k] || 0) + 8; return `${K.RT.pname(c.k)}航權每日增加 8 班`; } }, { label: '提供書面建議', hint: '每日 +3 班', run() { S().rights[c.k] = (S().rights[c.k] || 0) + 3; return `${K.RT.pname(c.k)}航權每日增加 3 班`; } }] },
       viral: { kind: 'good', title: '空服員暖心影片爆紅', w: 1.2, gap: 80, text: () => '組員在機上陪迷路的小旅客摺紙飛機，影片一天破千萬觀看。', choices: () => [{ label: '拍成形象廣告', hint: `花費 ${wan(cost(6e4))}，需求 +15%`, cost: cost(6e4), run() { money(-cost(6e4)); addMod('demand', 1.15, 25, '暖心廣告'); rep(3); return '形象廣告引起共鳴'; } }, { label: '低調表揚', hint: '聲望上升', run() { rep(3.5); return '公司內部公開表揚組員'; } }] },
       luggage: { kind: 'people', title: '行李輸送帶當機', w: 1.3, gap: 60, cond: () => apRand(), make: () => ({ ap: apRand(), n: Math.floor(rnd(300, 1400)) }), text: c => `${city(c.ap)}行李系統故障，${c.n} 件行李沒跟上班機。`, choices: () => [{ label: '專車逐件送到府', hint: `花費 ${wan(cost(6e4))}`, cost: cost(6e4), run() { money(-cost(6e4)); rep(2.5); return '行李 24 小時內全數送達'; } }, { label: '請旅客自行領取', hint: '聲望下降', run() { rep(-3.5); return '旅客在社群平台抱怨連連'; } }] },
       bargain: {

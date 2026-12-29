@@ -308,7 +308,7 @@
   // 依材質合併為少量網格，回傳 [{geo, mat}]
   function bake(G) {
     G.updateMatrixWorld(true); const by = new Map();
-    G.traverse(o => { if (!o.isMesh || o.isInstancedMesh || !o.visible || (o.material.transparent && !o.material.map)) return; const k = o.material.uuid; if (!by.has(k)) by.set(k, { mat: o.material, l: [] }); by.get(k).l.push(o); });
+    G.traverseVisible(o => { if (!o.isMesh || o.isInstancedMesh || (o.material.transparent && !o.material.map)) return; const k = o.material.uuid; if (!by.has(k)) by.set(k, { mat: o.material, l: [] }); by.get(k).l.push(o); });
     return [...by.values()].map(({ mat, l }) => { let n = 0, ni = 0; for (const o of l) { n += o.geometry.attributes.position.count; ni += o.geometry.index ? o.geometry.index.count : 0; } const P = new Float32Array(n * 3), N = new Float32Array(n * 3), U = new Float32Array(n * 2), I = new Uint32Array(ni); let a = 0, b = 0;
       for (const o of l) { const g = o.geometry.clone().applyMatrix4(o.matrixWorld), c = g.attributes.position.count; if (!g.index) continue; P.set(g.attributes.position.array, a * 3); N.set(g.attributes.normal.array, a * 3); if (g.attributes.uv) U.set(g.attributes.uv.array, a * 2); const ix = g.index.array; for (let i = 0; i < ix.length; i++) I[b + i] = ix[i] + a; a += c; b += ix.length; g.dispose(); }
       const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('normal', new T.BufferAttribute(N, 3)); g.setAttribute('uv', new T.BufferAttribute(U, 2)); g.setIndex(new T.BufferAttribute(I, 1)); return { geo: g, mat }; });

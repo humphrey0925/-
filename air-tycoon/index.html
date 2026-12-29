@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>長空航線</title>
-<meta name="claude:search" content="A 3D airline tycoon game in Traditional Chinese, made for phones. The player opens routes on a real-time globe, runs maintenance bases, parts and crews, negotiates with travel agencies and suppliers, follows a five-chapter story, dispatches delayed flights, repairs planes by hand, designs 3D cabins and lands by hand. Photo-like Earth, procedural airliners with custom liveries, day and night skies. Also: airline management simulator, 航空公司經營遊戲, 模擬航空.">
+<meta name="claude:search" content="A 3D airline tycoon game in Traditional Chinese, made for phones. The player opens routes on a real-time globe, runs maintenance bases, parts and crews, bids for traffic rights and airport slots, fights five rival airlines, negotiates with travel agencies, follows a five-chapter story, dispatches delayed flights, repairs planes by hand, designs 3D cabins and lands by hand. Photo-like Earth, procedural airliners with custom liveries, day and night skies. Also: airline management simulator, 航空公司經營遊戲, 模擬航空.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#050b14">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700;800&display=swap">
@@ -23,7 +23,7 @@
       <button id="goal"><small id="goalC">目標</small><span id="goalT"></span></button>
       <div id="speed" role="group" aria-label="時間速度"></div>
     </div>
-    <div class="row" style="justify-content:flex-start;align-items:center"><div id="clock"></div><button id="alert" hidden></button></div>
+    <div class="row" style="justify-content:flex-start;align-items:center"><div id="clock"></div><button id="alert" hidden></button><button id="layer" aria-pressed="true">對手</button></div>
   </header>
 
   <div id="hud" aria-live="off"></div>
@@ -36,7 +36,7 @@
     <button data-tab="routes"><svg viewBox="0 0 24 24"><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="6" r="2.5"/><path d="M6 15.5C7 8 12 6 16.5 6"/></svg>航線</button>
     <button data-tab="new" class="cta"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>開航線</button>
     <button data-tab="ops"><svg viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 015-1.3l-2.7 2.7 2 2 2.7-2.7a4 4 0 01-5.3 5l-7.7 7.7a2.1 2.1 0 01-3-3l7.7-7.7a4 4 0 011.3-2.7z"/></svg>後勤<u hidden></u></button>
-    <button data-tab="biz"><svg viewBox="0 0 24 24"><path d="M3 8l4-2 5 2 5-2 4 2v8l-3 1M3 8v8l3 1M12 8l-3 3.5c1.5 1.5 3 1 4-.5l5 5-2 2-1.5-1-1.5 1.5-2-1-2 1L6 17"/></svg>合作<u hidden></u></button>
+    <button data-tab="biz"><svg viewBox="0 0 24 24"><path d="M3 8l4-2 5 2 5-2 4 2v8l-3 1M3 8v8l3 1M12 8l-3 3.5c1.5 1.5 3 1 4-.5l5 5-2 2-1.5-1-1.5 1.5-2-1-2 1L6 17"/></svg>商務<u hidden></u></button>
   </nav>
   <div id="cine" role="dialog" aria-label="劇情"></div>
   <div id="modal" role="dialog" aria-modal="true"></div>
@@ -44,7 +44,7 @@
 </div>
 <script>
 {
-  const list = ['three.min', 'data', 'events', 'ops', 'partners', 'story', 'sim', 'earth-textures', 'plane', 'sky', 'fx', 'cast', 'world', 'flight', 'hangar', 'cabin3d', 'sound', 'ui', 'ui2', 'ui3', 'main'], bar = document.getElementById('loadB'), msg = document.getElementById('loadT');
+  const list = ['three.min', 'data', 'events', 'ops', 'partners', 'rights', 'rivals', 'story', 'sim', 'earth-textures', 'plane', 'sky', 'fx', 'cast', 'world', 'flight', 'hangar', 'cabin3d', 'sound', 'ui', 'ui2', 'ui3', 'ui4', 'main'], bar = document.getElementById('loadB'), msg = document.getElementById('loadT');
   let n = 0;
   const next = () => {
     if (n === list.length) return;
