@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>長空航線</title>
-<meta name="claude:search" content="A 3D airline tycoon game in Traditional Chinese, made for phones. The player opens routes on a real-time globe, runs maintenance bases, parts and crews, bids for traffic rights and airport slots, fights five rival airlines, negotiates with travel agencies, follows a five-chapter story, dispatches delayed flights, repairs planes by hand, designs 3D cabins and lands by hand. Photo-like Earth, procedural airliners with custom liveries, day and night skies. Also: airline management simulator, 航空公司經營遊戲, 模擬航空.">
+<meta name="claude:search" content="A 3D airline tycoon game in Traditional Chinese, made for phones. The player opens routes on a real-time globe, walks around a cartoon airport hall full of shops, charter jobs, pranks and rival bosses, runs maintenance bases, parts and crews, bids for traffic rights and airport slots, fights five rival airlines, negotiates with travel agencies, follows a five-chapter story, dispatches delayed flights, repairs planes by hand, designs 3D cabins and lands by hand. Photo-like Earth, procedural airliners with custom liveries, day and night skies. Also: airline management simulator, 航空公司經營遊戲, 模擬航空.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#050b14">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700;800&display=swap">
@@ -26,6 +26,7 @@
     <div class="row" style="justify-content:flex-start;align-items:center"><div id="clock"></div><button id="alert" hidden></button><button id="layer" aria-pressed="true">對手</button></div>
   </header>
 
+  <button id="goHall"><svg viewBox="0 0 24 24"><path d="M3 21V9l9-5 9 5v12M3 21h18M8 21v-7h8v7M12 14v7"/></svg>機場大廳<u hidden></u></button>
   <div id="hud" aria-live="off"></div>
   <section id="sheet" aria-label="面板"><div id="grab" aria-hidden="true"></div><div id="sbar"></div><div id="body"></div><div id="foot"></div></section>
 
@@ -44,7 +45,7 @@
 </div>
 <script>
 {
-  const list = ['three.min', 'data', 'events', 'ops', 'partners', 'rights', 'rivals', 'story', 'sim', 'earth-textures', 'plane', 'sky', 'fx', 'cast', 'world', 'flight', 'hangar', 'cabin3d', 'sound', 'ui', 'ui2', 'ui3', 'ui4', 'main'], bar = document.getElementById('loadB'), msg = document.getElementById('loadT');
+  const list = ['three.min', 'data', 'events', 'ops', 'partners', 'rights', 'rivals', 'life', 'story', 'sim', 'earth-textures', 'plane', 'sky', 'fx', 'cast', 'world', 'flight', 'hangar', 'cabin3d', 'hall3d', 'sound', 'ui', 'ui2', 'ui3', 'ui4', 'ui5', 'main'], bar = document.getElementById('loadB'), msg = document.getElementById('loadT');
   let n = 0;
   const next = () => {
     if (n === list.length) return;

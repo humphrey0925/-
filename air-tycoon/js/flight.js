@@ -156,5 +156,5 @@
     show(type, lv) { const ac = this.plane(type, lv); ac.userData.set({ flap: 0, gear: 1, spoil: 0, light: false }); ac.userData.night(0); this.floor.position.y = ac.userData.groundY - .02; this.scene.environment = null; this.env.attach(this.scene); this.env.u.haze.value = 0; this.env.set(38, 128, '#b4c2cc'); this.env.fog.near = 4000; this.env.fog.far = 9000; }
     update(dt, of, fx = 0) { this.t += dt; this.env.u.time.value = this.t; this.ac.userData.tick(dt, this.t, .12); this.lens(30); this.offset(of, fx); this.orb.k = 1.08 / (1 - fx); this.orb.el = Math.max(this.orb.el, .02); this.orb.tick(dt, V(0, -this.ac.userData.ty.g3.h * .1, 0), this.ac.userData.L, this.cam.aspect * (of ? 1.05 : 1), .16); this.env.follow(this.ac.position, this.ac.userData.span * .62); }
   }
-  window.FLIGHT = { Cruise, Airport, Studio, Base, dress };
+  window.FLIGHT = { Cruise, Airport, Studio, Base, dress, rivalParts };
 })();

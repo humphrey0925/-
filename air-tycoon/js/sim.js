@@ -151,7 +151,7 @@
     s.sup = s.sup || {}; s.deals = s.deals || []; s.offers = s.offers || []; s.rel = s.rel || {}; s.cool = s.cool || {}; s.otp = s.otp ?? 84; s.story = s.story || { ch: 0, seen: -1 };
     for (const p of s.planes) { if (!p.w) { p.w = { eng: p.cond, gear: p.cond, avi: 70 + p.cond * .3, cab: p.cond }; p.aH = p.hrs % 300; p.cH = Math.min(2600, p.hrs % 3200); } }
     if (s.planes.length && !o.crew.pilot && !o.crew.cabin) { const keep = S; S = s; for (const k in o.crew) o.crew[k] = OP.need(k); S = keep; }
-    if (!s.slots && s.routes.length) for (const r of s.routes) r.comp *= .7; { const keep = S; S = s; RT.upgrade(s); RV.upgrade(s); RT.grandfather(); S = keep; } return s;
+    if (!s.slots && s.routes.length) for (const r of s.routes) r.comp *= .7; { const keep = S; S = s; RT.upgrade(s); RV.upgrade(s); LF.upgrade(s); LF.seed(); RT.grandfather(); S = keep; } return s;
   }
   function addNews(s, k = 'info') { S.news.unshift({ t: S.t, s, k }); S.news.length = Math.min(S.news.length, 40); emit('news', { s, k }); }
   function reg() {
@@ -181,7 +181,7 @@
   }
   function closeRoute(r) { for (const p of S.planes) if (p.route === r.id) assign(p, null); S.routes = S.routes.filter(x => x !== r); }
   function assign(p, r) {
-    RT.dirty(); p.route = r ? r.id : null; p.leg = null; p.dly = null; p.held = ''; if (r) p.spare = 0; p.prof = 0; p.days = 0; p.dayProf = 0;
+    RT.dirty(); p.route = r ? r.id : null; p.leg = null; p.dly = null; p.held = ''; if (r) p.spare = 0; if (p.charter && p.charter.st) p.charter = null; p.prof = 0; p.days = 0; p.dayProf = 0;
     if (r) { p.at = r.a; p.until = S.t + .2 + rnd(.8); }
   }
   const routeOf = p => S.routes.find(r => r.id === p.route);
@@ -197,6 +197,7 @@
         arrive(p); continue;
       }
       if (p.shop) { if (p.shop > end) return; p.until = Math.max(p.until, p.shop); p.shop = 0; OP.finish(p); }
+      if (p.charter) { const c = LF.next(p); if (c) { if (p.until > end) return; p.leg = { ...c, dep: p.until, arr: p.until + blockTime(TY[p.type], c.from, c.to), ch: 1, late: 0 }; p.dly = null; continue; } if (!p.route) { p.charter = null; return; } }
       if (!p.route) return;
       if (p.until > end) return;
       const r = routeOf(p); if (!r) { p.route = null; return; }
@@ -210,7 +211,7 @@
     }
   }
   function arrive(p) {
-    const r = routeOf(p), ty = TY[p.type], L = p.leg; p.leg = null; p.at = L.to;
+    const r = routeOf(p), ty = TY[p.type], L = p.leg; p.leg = null; p.at = L.to; if (L.ch) { p.until = L.arr + ty.turn + .5; LF.arrived(p, L); return; }
     const h = L.arr - L.dep, d = dist(L.from, L.to), c = capOf(fleetOf(r), r.a, r.b), q = loads(r, c.ce, c.cb, r.fare, c.freq, c.sat, c.mix, c.sb, c.by), seats = seatsOf(p), k = seats / (c.ce + c.cb), nz = Math.min(rnd(.9, 1.1), 1 / Math.max(q.lf, .02));
     const pax = Math.round(q.pax * k * nz), C = legCost(ty, d, h, pax, seats, r), tick = q.rev * k * nz + pax * cabSum(p, 'anc'), rev = tick + C.cargo, cost = C.fuel + C.crew + C.maint + C.port + C.service + tick * (.2 + PT.com());
     book(rev, cost, pax); S.pax += pax; r.cur.rev += rev; r.cur.cost += cost; r.cur.pax += pax; r.cur.seats += seats;
@@ -240,7 +241,7 @@
     if (act.length) sat = act.reduce((s, p) => s + satP(p), 0) / act.length;
     const target = clamp(sat + (S.otp - 80) * .55 + [-6, 1, 5][S.policy.maint] + [0, 3, 7][S.policy.ad] + Math.min(12, S.routes.length * .6), 5, 98);
     S.rep = clamp(S.rep + (target - S.rep) * .02, 0, 100);
-    S.mods = S.mods.filter(m => m.until > S.t); OP.day(); PT.day(); RT.day(); RV.day(); for (const r of S.routes) { const cp = S.mods.find(m => m.k === 'fareCap' && m.pair === RT.pair(r.a, r.b)); if (cp && r.fare > cp.m + .15) r.fare = +(cp.m + .15).toFixed(2); } for (const v of S.rivals) if (v.own) book(v.v * v.own / 100 * .00016, 0);
+    S.mods = S.mods.filter(m => m.until > S.t); OP.day(); PT.day(); RT.day(); RV.day(); LF.day(); for (const r of S.routes) { const cp = S.mods.find(m => m.k === 'fareCap' && m.pair === RT.pair(r.a, r.b)); if (cp && r.fare > cp.m + .15) r.fare = +(cp.m + .15).toFixed(2); } for (const v of S.rivals) if (v.own) book(v.v * v.own / 100 * .00016, 0);
     const nx = LEVELS[S.level]; if (nx && S.pax >= nx.pax) { S.level++; addNews(`升格為「${nx.name}」`, 'good'); emit('level', nx); }
     if (S.cash < 0) { S.red = (S.red || 0) + 1; if (S.red === 1) addNews('現金見底，請借款或處分飛機', 'bad'); if (S.red > 30 && !S.flags.bail) emit('broke'); } else S.red = 0;
     const day = Math.floor(S.t / 24);
@@ -266,7 +267,7 @@
   const scale = () => Math.max(1, S.planes.length) ** .8;
   const E = root.EVENTS_SRC || (typeof module !== 'undefined' ? require('./events.js') : null);
   const EV = E({ get S() { return S; }, AP, AIRPORTS, TY, TYPES, addMod, rep, money, scale, rnd, pick, clamp, dist, routeOf, fleetOf, addNews, date, resale, reg, get OP() { return OP; }, get RT() { return RT; }, get RV() { return RV; } });
-  const RT = (root.RIGHTS_SRC || require('./rights.js'))({ get S() { return S; }, AP, AIRPORTS, TY, clamp, rnd, pick, book, addNews, emit, cycleH, fleetOf, dominant: ap => RV.dominant(ap), rivalWin: (i, k) => RV.win(i, k) });
+  const RT = (root.RIGHTS_SRC || require('./rights.js'))({ get S() { return S; }, AP, AIRPORTS, TY, clamp, rnd, pick, book, addNews, emit, cycleH, fleetOf, dist, estimate: (...x) => estimate(...x), routeAvg: r => routeAvg(r), dominant: ap => RV.dominant(ap), rivalWin: (i, k) => RV.win(i, k) });
   const RV = (root.RIVALS_SRC || require('./rivals.js'))({ get S() { return S; }, get RT() { return RT; }, AP, AIRPORTS, clamp, rnd, pick, book, addNews, emit, dist, baseDemand, fleetOf, routeAvg: r => routeAvg(r), value: () => value(), muted: () => muted, modComp: r => mod('comp', r), capTo: ap => S.routes.filter(r => r.a === ap || r.b === ap).reduce((s, r) => { const c = capOf(fleetOf(r), r.a, r.b); return s + c.ce + c.cb; }, 0), attr: r => { const c = capOf(fleetOf(r), r.a, r.b); return (.45 + S.rep / 90) * (.5 + c.sat / 100) * Math.pow(r.fare, -1.9) * Math.min(1.3, .72 + .13 * c.freq); } });
   // 加派飛機到既有航線，會檢查航權並補購時段
   function addPlane(p, r, bands) { const ck = RT.check(r.a, r.b, p, bands); if (!ck.ok) return { err: ck.why, right: ck.right, slot: ck.slot }; if (S.cash < ck.cost) return { err: '現金不足以購買時段' }; RT.settle(ck.need); assign(p, r); return { cost: ck.cost }; }
@@ -288,7 +289,8 @@
   const value = () => S.cash - S.debt + S.rivals.reduce((s, v) => s + v.v * (v.own || 0) / 100, 0) + Object.values(S.ops.bases).reduce((s, l) => s + [0, 3e6, 15e6, 55e6][l], 0) + S.planes.reduce((s, p) => s + resale(p), 0) + Math.max(0, month()) * 8;
   const rank = () => [...S.rivals.map(r => ({ n: r.n, c: r.c, v: r.v })), { n: S.name, v: value(), me: true }].sort((a, b) => b.v - a.v);
 
-  const ST = (root.STORY_SRC || require('./story.js'))({ get S() { return S; }, AP, TY, addNews, emit, addMod, dist, month: () => month(), rank: () => rank() });
+  const LF = (root.LIFE_SRC || require('./life.js'))({ get S() { return S; }, get OP() { return OP; }, get RV() { return RV; }, get RT() { return RT; }, AP, AIRPORTS, TY, TYPES, clamp, rnd, pick, book, addNews, emit, dist, canFly, fareRef, blockTime, seatsOf, reg, addMod, fuelPrice, muted: () => muted });
+  const ST = (root.STORY_SRC || require('./story.js'))({ get S() { return S; }, AP, TY, addNews, emit, addMod, dist, gold: r => { const q = RT.quality(r); return q.full && fleetOf(r).length; }, month: () => month(), rank: () => rank() });
   function buyStake(i, pc = 10) { const v = S.rivals[i], own = v.own || 0, c = Math.round(v.v * pc / 100 * (1.15 + own * .004)); if (S.cash < c) return { err: '現金不足' }; if (own >= 100) return { err: '已完全持有' }; S.cash -= c; v.own = Math.min(100, own + pc); if (own <= 50 && v.own > 50) { addNews(`取得${v.n}經營權，全球競爭壓力下降`, 'good'); S.rep = Math.min(100, S.rep + 6); } return { c }; }
   const stakeCost = (i, pc = 10) => { const v = S.rivals[i]; return v.v * pc / 100 * (1.15 + (v.own || 0) * .004); };
 
@@ -299,7 +301,7 @@
   }
   const api = {
     get S() { return S; }, set S(v) { S = v; }, on: f => listeners.push(f), newGame, advance, offline, dist, bearing, blockTime, fareRef, date, demand, baseDemand, estimate, bestFare, canFly, openCost, hubCost, recommend,
-    getPlane, dropPlane, resale, openRoute, closeRoute, assign, routeOf, fleetOf, seatsOf, cycleH, lvInfo, fuelPrice, FUEL0, EV, trigger, eventView, choose, finishGame, goal: () => ST.goal(), checkGoal: () => ST.check(), month, OP, PT, RT, RV, addPlane, ST, upgrade, weather, layout, shareOf, satP, satE, satB, cabSum, BUF, capOf, bestCabin, loads, buyStake, stakeCost, value, rank, progress, routeAvg,  addNews, book, clamp,
+    getPlane, dropPlane, resale, openRoute, closeRoute, assign, routeOf, fleetOf, seatsOf, cycleH, lvInfo, fuelPrice, FUEL0, EV, trigger, eventView, choose, finishGame, goal: () => ST.goal(), checkGoal: () => ST.check(), month, OP, PT, RT, RV, LF, addPlane, ST, upgrade, weather, layout, shareOf, satP, satE, satB, cabSum, BUF, capOf, bestCabin, loads, buyStake, stakeCost, value, rank, progress, routeAvg,  addNews, book, clamp,
     addHub(id) { const c = hubCost(id); if (S.hubs.length >= lvInfo().hubs) return { err: `目前等級最多 ${lvInfo().hubs} 個樞紐` }; if (S.cash < c) return { err: '現金不足' }; S.cash -= c; S.hubs.push(id); if (RT.lvl(id) > 1) { const x = RT.sp(id); x.m += 2; x.d += 4; x.e += 2; RT.dirty(); } addNews(`${AP[id].city}成為新樞紐`, 'good'); return {}; },
     borrow(x) { x = Math.min(x, lvInfo().loan - S.debt); if (x <= 0) return { err: '已達借款上限' }; S.debt += x; S.cash += x; return {}; },
     repay(x) { x = Math.min(x, S.debt, S.cash); if (x <= 0) return { err: '沒有可償還的金額' }; S.debt -= x; S.cash -= x; return {}; },
