@@ -1,0 +1,67 @@
+;
+; ldacbth.inf - function driver for the A2DP sink of a paired Bluetooth headset.
+;
+; It matches the same hardware ID as the inbox "Microsoft Bluetooth A2dp Source" driver. Windows
+; prefers the inbox driver, so installing this package changes nothing until the driver is chosen
+; for a particular headset in Device Manager.
+;
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Bluetooth
+ClassGuid   = {e0cbf06c-cd8b-4647-bb8a-263b43f0f974}
+Provider    = %ProviderName%
+CatalogFile = ldacbth.cat
+DriverVer   = 12/30/2026,0.1.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+ldacbth.sys = 1
+
+[Manufacturer]
+%ProviderName% = Devices, NTamd64.10.0...19041
+
+[Devices.NTamd64.10.0...19041]
+; {0000110b-...} is the Bluetooth SIG service class UUID for "Audio Sink".
+%DeviceDesc% = LdacBth, BTHENUM\{0000110b-0000-1000-8000-00805f9b34fb}
+
+[LdacBth.NT]
+CopyFiles = LdacBth.Files
+
+[LdacBth.Files]
+ldacbth.sys
+
+[LdacBth.NT.HW]
+AddReg = LdacBth.Security
+
+[LdacBth.Security]
+; Full access for the system and administrators; read and write for interactively logged-on users.
+HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)"
+
+[LdacBth.NT.Services]
+AddService = ldacbth, 0x00000002, LdacBth.Service
+
+[LdacBth.Service]
+DisplayName   = %ServiceDesc%
+ServiceType   = 1               ; SERVICE_KERNEL_DRIVER
+StartType     = 3               ; SERVICE_DEMAND_START
+ErrorControl  = 1               ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\ldacbth.sys
+
+[LdacBth.NT.Wdf]
+KmdfService = ldacbth, LdacBth.Kmdf
+
+[LdacBth.Kmdf]
+KmdfLibraryVersion = 1.31
+
+[Strings]
+ProviderName = "LDAC for Windows (test)"
+DiskName     = "LDAC for Windows installation disk"
+DeviceDesc   = "LDAC Bluetooth Audio Transport"
+ServiceDesc  = "LDAC Bluetooth Audio Transport"

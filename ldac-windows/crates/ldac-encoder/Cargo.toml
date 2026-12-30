@@ -1,0 +1,10 @@
+[package]
+name = "ldac-encoder"
+description = "Safe wrapper around Sony's libldac encoder and its adaptive bit rate library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+links = "ldac"
+
+[build-dependencies]
+cc = "1"

@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["crates/a2dp", "crates/ldac-encoder", "crates/l2cap-ioctl", "crates/cli"]
+# The kernel driver needs the WDK and its own target/profile, so it is built separately.
+exclude = ["driver"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[profile.release]
+lto = "thin"

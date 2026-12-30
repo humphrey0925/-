@@ -1,0 +1,6 @@
+[package]
+name = "a2dp"
+description = "Sans-IO A2DP source: AVDTP signalling, LDAC codec negotiation and RTP packetisation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true

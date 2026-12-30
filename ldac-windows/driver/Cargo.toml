@@ -1,0 +1,25 @@
+[package]
+name = "ldacbth"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "KMDF driver exposing a Bluetooth headset's AVDTP L2CAP channels to user mode"
+
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+l2cap-ioctl = { path = "../crates/l2cap-ioctl" }
+
+[build-dependencies]
+bindgen = "0.72"
+
+[profile.dev]
+panic = "abort"
+opt-level = 1
+
+[profile.release]
+panic = "abort"
+lto = true
+debug = true
