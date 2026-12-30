@@ -27,6 +27,7 @@ pub struct Object {
     lock_free: Condvar,
     /// Address and length, for memory objects.
     memory: (usize, usize),
+    references: AtomicU64,
     pub irp: Option<Arc<Irp>>,
 }
 
@@ -90,6 +91,8 @@ pub struct Stack {
     /// Close requests to fail with STATUS_INSUFFICIENT_RESOURCES before one succeeds.
     pub fail_close: usize,
     pub closes: usize,
+    /// Sends stay pending and ignore cancellation until the channel closes.
+    pub stall_sends: bool,
     pub sent: Vec<Vec<u8>>,
     pub last_open: Option<(u16, u32, u64, u16)>,
 }
@@ -105,6 +108,12 @@ struct RemoteChannel {
     context: usize,
     inbound: VecDeque<Vec<u8>>,
     receives: Vec<usize>,
+    stalled: Vec<usize>,
+}
+
+thread_local! {
+    /// Whether this thread holds the driver's spin lock.
+    static SPINNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 static STACK: Mutex<Option<Stack>> = Mutex::new(None);
@@ -153,6 +162,7 @@ unsafe fn submit_blocking(brb: PBRB) -> NTSTATUS {
                     context: open.CallbackContext as usize,
                     inbound: VecDeque::new(),
                     receives: vec![],
+                    stalled: vec![],
                 });
                 STATUS_SUCCESS
             })
@@ -167,7 +177,10 @@ unsafe fn submit_blocking(brb: PBRB) -> NTSTATUS {
                 }
                 s.closes += 1;
                 let c = s.channels.remove(&(close.ChannelHandle as usize));
-                Some(c.expect("closed a channel that is not open").receives)
+                let c = c.expect("closed a channel that is not open");
+                // The real stack's behaviour here is undocumented; the driver must not rely on it.
+                assert!(c.receives.is_empty(), "closed with cancellable transfers pending");
+                Some(c.stalled)
             });
             let Some(pending) = pending else { return STATUS_INSUFFICIENT_RESOURCES };
             for request in pending {
@@ -205,7 +218,10 @@ unsafe fn submit_transfer(request: usize) {
         if acl.TransferFlags & ACL_TRANSFER_DIRECTION_IN == 0 {
             let data = std::slice::from_raw_parts(acl.Buffer.cast::<u8>(), acl.BufferSize as usize);
             s.sent.push(data.to_vec());
-            true
+            if s.stall_sends {
+                channel.stalled.push(request);
+            }
+            !s.stall_sends
         } else if let Some(p) = channel.inbound.pop_front() {
             fill(acl, &p);
             true
@@ -288,6 +304,8 @@ unsafe extern "C" fn ExWaitForRundownProtectionRelease(r: PEX_RUNDOWN_REF) {
 }
 #[no_mangle]
 unsafe extern "C" fn KeDelayExecutionThread(_: KPROCESSOR_MODE, _: BOOLEAN, _: PLARGE_INTEGER) -> NTSTATUS {
+    assert!(!SPINNING.get(), "slept with the spin lock held");
+    std::thread::yield_now();
     STATUS_SUCCESS
 }
 
@@ -436,6 +454,48 @@ fn build_table() -> *const WDFFUNC {
     }
     entry!(WdfWaitLockReleaseTableIndex, PFN_WDFWAITLOCKRELEASE, lock_release);
 
+    unsafe extern "C" fn spin_acquire(_: G, l: WDFSPINLOCK) {
+        assert!(!SPINNING.replace(true), "spin lock taken recursively");
+        assert_eq!(lock_acquire(null_mut(), l.cast(), null_mut()), STATUS_SUCCESS);
+    }
+    entry!(WdfSpinLockAcquireTableIndex, PFN_WDFSPINLOCKACQUIRE, spin_acquire);
+    unsafe extern "C" fn spin_release(_: G, l: WDFSPINLOCK) {
+        assert!(SPINNING.replace(false));
+        lock_release(null_mut(), l.cast());
+    }
+    entry!(WdfSpinLockReleaseTableIndex, PFN_WDFSPINLOCKRELEASE, spin_release);
+    unsafe extern "C" fn spin_create(_: G, a: PWDF_OBJECT_ATTRIBUTES, l: *mut WDFSPINLOCK) -> NTSTATUS {
+        *l = new_object(Object::default(), a) as WDFSPINLOCK;
+        STATUS_SUCCESS
+    }
+    entry!(WdfSpinLockCreateTableIndex, PFN_WDFSPINLOCKCREATE, spin_create);
+
+    unsafe extern "C" fn reference(_: G, h: WDFOBJECT, _: PVOID, _: LONG, _: PCCH) {
+        let o = object(h);
+        assert!(o.irp.as_ref().unwrap().done.lock().unwrap().is_none(), "referenced after completion");
+        o.references.fetch_add(1, SeqCst);
+    }
+    entry!(WdfObjectReferenceActualTableIndex, PFN_WDFOBJECTREFERENCEACTUAL, reference);
+    unsafe extern "C" fn dereference(_: G, h: WDFOBJECT, _: PVOID, _: LONG, _: PCCH) {
+        assert!(object(h).references.fetch_sub(1, SeqCst) > 0);
+    }
+    entry!(WdfObjectDereferenceActualTableIndex, PFN_WDFOBJECTDEREFERENCEACTUAL, dereference);
+    unsafe extern "C" fn cancel(_: G, r: WDFREQUEST) -> BOOLEAN {
+        assert!(!SPINNING.get(), "cancelled with the spin lock held");
+        assert!(object(r).references.load(SeqCst) > 0, "cancelled without a reference");
+        let found = stack(|s| {
+            s.channels.values_mut().any(|c| {
+                let i = c.receives.iter().position(|x| *x == r as usize);
+                i.map(|i| c.receives.remove(i)).is_some()
+            })
+        });
+        if found {
+            finish(r as usize, STATUS_CANCELLED);
+        }
+        found as BOOLEAN
+    }
+    entry!(WdfRequestCancelSentRequestTableIndex, PFN_WDFREQUESTCANCELSENTREQUEST, cancel);
+
     unsafe extern "C" fn request_file(_: G, r: WDFREQUEST) -> WDFFILEOBJECT {
         object(r).irp.as_ref().unwrap().file as WDFFILEOBJECT
     }
@@ -443,6 +503,7 @@ fn build_table() -> *const WDFFUNC {
     unsafe extern "C" fn request_status(_: G, _: WDFREQUEST) -> NTSTATUS { STATUS_SUCCESS }
     entry!(WdfRequestGetStatusTableIndex, PFN_WDFREQUESTGETSTATUS, request_status);
     unsafe extern "C" fn complete(_: G, r: WDFREQUEST, status: NTSTATUS, info: ULONG_PTR) {
+        assert!(!SPINNING.get(), "completed with the spin lock held");
         let irp = object(r).irp.as_ref().unwrap();
         let previous = irp.done.lock().unwrap().replace((status, info as usize));
         assert!(previous.is_none(), "request completed twice");
@@ -473,6 +534,7 @@ fn build_table() -> *const WDFFUNC {
     }
     entry!(WdfRequestSetCompletionRoutineTableIndex, PFN_WDFREQUESTSETCOMPLETIONROUTINE, set_completion);
     unsafe extern "C" fn send(_: G, r: WDFREQUEST, _: WDFIOTARGET, _: PWDF_REQUEST_SEND_OPTIONS) -> BOOLEAN {
+        assert!(!SPINNING.get(), "sent with the spin lock held");
         submit_transfer(r as usize);
         1
     }

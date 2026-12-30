@@ -6,6 +6,9 @@
 //!   while the channel is connected. `file_cleanup` therefore always disconnects first.
 //! * `handle` may only be used under rundown protection. `disconnect_locked` waits for the
 //!   protection to drain before it closes the handle, so no transfer is submitted on a dead one.
+//! * Submitted transfers are listed in `in_flight` until they complete. Microsoft does not document
+//!   what closing a channel does to them, so `disconnect_locked` cancels them and does not return
+//!   before the list is empty.
 //! * Connecting and disconnecting happen under `Device::lock`.
 
 use crate::sys::*;
@@ -18,8 +21,13 @@ use l2cap_ioctl as api;
 
 const POOL_TAG: u32 = u32::from_le_bytes(*b"ldac");
 const CONNECT_TIMEOUT_MS: u32 = 10_000;
-/// Packets the stack buffers for us between receives.
-const INCOMING_QUEUE_DEPTH: u8 = 16;
+/// Packets the stack buffers for us between receives; the value Microsoft recommends.
+const INCOMING_QUEUE_DEPTH: u8 = 10;
+/// Transfers pending at once per channel. `ldac-cli` uses 8.
+const MAX_IN_FLIGHT: usize = 32;
+const DRAIN_POLL_MS: u32 = 10;
+/// How long cancelled transfers may take before the channel is closed regardless.
+const DRAIN_LIMIT_MS: u32 = 2_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -40,13 +48,17 @@ pub(crate) struct Channel {
     rundown: EX_RUNDOWN_REF,
     handle: L2CAP_CHANNEL_HANDLE,
     mtu_out: u16,
+    /// Requests owned by the Bluetooth stack. Guarded by `Device::transfer_lock`.
+    in_flight: [WDFREQUEST; MAX_IN_FLIGHT],
     /// Allocated before connecting, so that disconnecting cannot fail for lack of memory.
     close_brb: PBRB,
 }
 wdf_context!(Channel, "Channel");
 
+#[derive(Clone, Copy)]
 pub(crate) struct RequestContext {
     brb: PBRB,
+    channel: *mut Channel,
 }
 wdf_context!(RequestContext, "RequestContext");
 
@@ -174,9 +186,15 @@ pub(crate) unsafe fn disconnect_locked(device: *mut Device, file: WDFFILEOBJECT)
         return;
     }
     (*channel).state = State::Closed;
-    // After this no transfer can be submitted. Those already submitted belong to the Bluetooth
-    // stack, which completes them when the channel closes.
+    // After this no transfer can be submitted, and every submitted one has really been sent.
     ExWaitForRundownProtectionRelease(&raw mut (*channel).rundown);
+    cancel_transfers(device, channel);
+    // Closing should release a transfer that ignores cancellation, so do not wait for ever here.
+    let mut waited = 0;
+    while transfers_pending(device, channel) && waited < DRAIN_LIMIT_MS {
+        sleep(DRAIN_POLL_MS);
+        waited += DRAIN_POLL_MS;
+    }
 
     let brb = (*channel).close_brb;
     let close = &mut (*brb).__bindgen_anon_1.BrbL2caCloseChannel;
@@ -186,9 +204,11 @@ pub(crate) unsafe fn disconnect_locked(device: *mut Device, file: WDFFILEOBJECT)
     // the stack with a dangling callback pointer, so keep trying. Any other failure means the
     // stack is already gone, along with the channel.
     while submit_sync(device, brb, None) == STATUS_INSUFFICIENT_RESOURCES {
-        let mut delay: LARGE_INTEGER = zeroed();
-        delay.QuadPart = -500_000; // 50 ms
-        let _ = KeDelayExecutionThread(0, 0, &mut delay);
+        sleep(DRAIN_POLL_MS);
+    }
+    // A completion routine that ran after this function returned would touch freed memory.
+    while transfers_pending(device, channel) {
+        sleep(DRAIN_POLL_MS);
     }
     free_brb(device, brb);
     (*channel).close_brb = null_mut();
@@ -198,6 +218,51 @@ pub(crate) unsafe fn disconnect_locked(device: *mut Device, file: WDFFILEOBJECT)
             *slot = null_mut();
         }
     }
+}
+
+unsafe fn sleep(ms: u32) {
+    let mut delay: LARGE_INTEGER = zeroed();
+    delay.QuadPart = -(ms as i64) * 10_000; // relative, 100 ns units
+    let _ = KeDelayExecutionThread(0, 0, &mut delay);
+}
+
+unsafe fn cancel_transfers(device: *mut Device, channel: *mut Channel) {
+    for slot in 0..MAX_IN_FLIGHT {
+        // The reference keeps the handle valid if the request completes before it is cancelled.
+        let request = wdf::with_spin_lock((*device).transfer_lock, || {
+            let request = (*channel).in_flight[slot];
+            if !request.is_null() {
+                wdf::object_reference(request.cast());
+            }
+            request
+        });
+        if !request.is_null() {
+            wdf::request_cancel_sent(request);
+            wdf::object_dereference(request.cast());
+        }
+    }
+}
+
+unsafe fn transfers_pending(device: *mut Device, channel: *mut Channel) -> bool {
+    wdf::with_spin_lock((*device).transfer_lock, || (*channel).in_flight.iter().any(|r| !r.is_null()))
+}
+
+/// Records a request as owned by the Bluetooth stack.
+unsafe fn track(device: *mut Device, channel: *mut Channel, request: WDFREQUEST) -> Result<(), NTSTATUS> {
+    wdf::with_spin_lock((*device).transfer_lock, || {
+        let slot = (*channel).in_flight.iter_mut().find(|r| r.is_null());
+        slot.map(|s| *s = request).ok_or(STATUS_INSUFFICIENT_RESOURCES)
+    })
+}
+
+/// Once the last request is untracked, `disconnect_locked` may return and the channel may be
+/// freed: the caller must not touch it afterwards.
+unsafe fn untrack(device: *mut Device, channel: *mut Channel, request: WDFREQUEST) {
+    wdf::with_spin_lock((*device).transfer_lock, || {
+        if let Some(slot) = (*channel).in_flight.iter_mut().find(|r| **r == request) {
+            *slot = null_mut();
+        }
+    });
 }
 
 /// Runs at up to DISPATCH_LEVEL. The channel still has to be closed by us, but that blocks, so it
@@ -253,14 +318,16 @@ unsafe fn transfer_protected(
     acl.BufferMDL = null_mut();
     acl.BufferSize = len;
 
-    let result = submit_async(device, request, brb);
+    let result = submit_async(device, channel, request, brb);
     if result.is_err() {
         free_brb(device, brb);
     }
     result
 }
 
-unsafe fn submit_async(device: *mut Device, request: WDFREQUEST, brb: PBRB) -> Result<(), NTSTATUS> {
+unsafe fn submit_async(
+    device: *mut Device, channel: *mut Channel, request: WDFREQUEST, brb: PBRB,
+) -> Result<(), NTSTATUS> {
     let mut attrs = wdf::attributes();
     attrs.ParentObject = request.cast(); // deleted together with the request
     let mut memory: WDFMEMORY = null_mut();
@@ -269,12 +336,14 @@ unsafe fn submit_async(device: *mut Device, request: WDFREQUEST, brb: PBRB) -> R
     check(wdf::format_internal_ioctl_others(
         (*device).target, request, IOCTL_INTERNAL_BTH_SUBMIT_BRB, memory,
     ))?;
-    (*wdf::context::<RequestContext>(request.cast())).brb = brb;
+    *wdf::context::<RequestContext>(request.cast()) = RequestContext { brb, channel };
     wdf::request_set_completion(request, Some(transfer_complete), device.cast());
+    track(device, channel, request)?;
     if wdf::request_send(request, (*device).target) {
         // The request may already be complete; it must not be touched again.
         Ok(())
     } else {
+        untrack(device, channel, request);
         let status = wdf::request_status(request);
         // Never report a request that was not sent as a success.
         Err(if nt_success(status) { STATUS_DEVICE_NOT_READY } else { status })
@@ -286,10 +355,11 @@ unsafe extern "C" fn transfer_complete(
     request: WDFREQUEST, _: WDFIOTARGET, params: PWDF_REQUEST_COMPLETION_PARAMS, context: WDFCONTEXT,
 ) {
     let device: *mut Device = context.cast();
-    let brb = (*wdf::context::<RequestContext>(request.cast())).brb;
+    let RequestContext { brb, channel } = *wdf::context::<RequestContext>(request.cast());
     let status = (*params).IoStatus.__bindgen_anon_1.Status;
     let acl = &(*brb).__bindgen_anon_1.BrbL2caAclTransfer;
     let transferred = if nt_success(status) { acl.BufferSize as usize } else { 0 };
     free_brb(device, brb);
+    untrack(device, channel, request);
     wdf::request_complete(request, status, transferred);
 }

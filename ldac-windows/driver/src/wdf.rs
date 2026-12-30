@@ -160,6 +160,32 @@ impl Drop for LockGuard {
     }
 }
 
+pub unsafe fn spin_lock_create(attrs: &mut WDF_OBJECT_ATTRIBUTES, lock: &mut WDFSPINLOCK) -> NTSTATUS {
+    call!(WdfSpinLockCreateTableIndex, PFN_WDFSPINLOCKCREATE, attrs, lock)
+}
+
+/// Runs `f` with the spin lock held, that is, at DISPATCH_LEVEL. `f` must not send,
+/// cancel or complete requests: those can run completion routines that take the lock again.
+pub unsafe fn with_spin_lock<R>(lock: WDFSPINLOCK, f: impl FnOnce() -> R) -> R {
+    call!(WdfSpinLockAcquireTableIndex, PFN_WDFSPINLOCKACQUIRE, lock);
+    let result = f();
+    call!(WdfSpinLockReleaseTableIndex, PFN_WDFSPINLOCKRELEASE, lock);
+    result
+}
+
+pub unsafe fn object_reference(object: WDFOBJECT) {
+    call!(WdfObjectReferenceActualTableIndex, PFN_WDFOBJECTREFERENCEACTUAL, object, null_mut(), 0, null())
+}
+
+pub unsafe fn object_dereference(object: WDFOBJECT) {
+    call!(WdfObjectDereferenceActualTableIndex, PFN_WDFOBJECTDEREFERENCEACTUAL, object, null_mut(), 0, null())
+}
+
+/// The caller must hold a reference to the request.
+pub unsafe fn request_cancel_sent(request: WDFREQUEST) {
+    call!(WdfRequestCancelSentRequestTableIndex, PFN_WDFREQUESTCANCELSENTREQUEST, request);
+}
+
 pub unsafe fn request_file(request: WDFREQUEST) -> WDFFILEOBJECT {
     call!(WdfRequestGetFileObjectTableIndex, PFN_WDFREQUESTGETFILEOBJECT, request)
 }

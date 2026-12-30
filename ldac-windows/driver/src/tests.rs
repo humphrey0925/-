@@ -129,6 +129,32 @@ fn sleep_closes_channels_and_resume_allows_new_ones() {
     assert_eq!(stack(|s| s.closes), 2, "each channel closed exactly once");
 }
 
+/// If a send cannot be cancelled, the driver must still close the channel rather than hang.
+#[test]
+fn transfers_that_ignore_cancellation_do_not_hang_teardown() {
+    let w = World::new();
+    let f = w.open();
+    connect(&w, f, 0);
+    stack(|s| s.stall_sends = true);
+    let sends: Vec<_> = (0..3).map(|i| w.ioctl(f, IOCTL_SEND, &[i], 0)).collect();
+    assert!(sends.iter().all(|s| s.try_result().is_none()));
+    w.close(f);
+    assert!(sends.iter().all(|s| s.wait().0 == STATUS_CANCELLED));
+}
+
+#[test]
+fn pending_transfers_are_limited() {
+    let w = World::new();
+    let f = w.open();
+    connect(&w, f, 0);
+    let pending: Vec<_> = (0..32).map(|_| w.ioctl(f, IOCTL_RECV, &[], 8)).collect();
+    assert_eq!(w.ioctl(f, IOCTL_RECV, &[], 8).wait().0, STATUS_INSUFFICIENT_RESOURCES);
+    headset_sends(&[1]);
+    assert_eq!(pending[0].wait().0, STATUS_SUCCESS);
+    assert!(w.ioctl(f, IOCTL_RECV, &[], 8).try_result().is_none(), "the slot is free again");
+    w.close(f);
+}
+
 #[test]
 fn close_retries_when_memory_is_short() {
     let w = World::new();

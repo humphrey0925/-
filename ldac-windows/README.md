@@ -16,6 +16,8 @@ bcdedit /set testsigning on          # 系統管理員；執行後重開機
 scripts\install.ps1                  # 系統管理員；加入驅動，還不會動到任何裝置
 ```
 
+如果拿到的是附有 `dist\` 的 zip，改執行 `scripts\build.ps1 -SkipCompile`，就不必安裝編譯工具。
+
 接著在「裝置管理員」替耳機換驅動：
 
 1. 先照平常方式配對耳機，並保持開機
@@ -61,17 +63,19 @@ scripts\uninstall.ps1                # 還原成 Microsoft 驅動
 - 編碼輸出的 frame header 正確，四種取樣率的位元率都符合規格（990／660／330 或 909／606／303 kbps）
 - AVDTP 流程通過模擬耳機測試，包含分段封包、舊版耳機、拒絕與中途暫停
 - 驅動邏輯通過模擬 KMDF 與藍牙堆疊的測試，涵蓋洩漏、睡眠、斷線和關閉時的 race condition
+- hardware ID 格式、setup class、callback 的 IRQL 與呼叫時機，已對照 Microsoft 文件
 - INF 通過 WDK `infverif` 的 `/w`、`/k`、`/h` 檢查
 
-`[推測]` 依據 `bthddi.h` 註解與微軟範例的寫法，沒有實機確認：
+`[推測]` Microsoft 文件沒有寫明：
 
-- 關閉 channel 時，藍牙堆疊會先完成所有未完成的傳輸；若不成立，驅動可能藍屏
-- 裝置停用或移除時，`EvtDeviceSelfManagedIoSuspend` 內仍可送出 BRB
-- 耳機的 A2DP 裝置使用 hardware ID `BTHENUM\{0000110b-…}`
+- 傳輸無法取消時，關閉 channel 會讓它結束；若不成立，關閉程式或睡眠時會卡住
+- 裝置正在移除時，藍牙堆疊仍接受關閉 channel 的 BRB
+- 耳機斷線時，Windows 會通知驅動，讓後續傳送失敗並結束串流
 
 `[未測]`
 
-- 驅動載入、安裝腳本的簽章與安裝步驟、實際連線與聲音、延遲
+- 驅動載入、實際連線與聲音、延遲
+- `build.ps1` 的編譯與簽章、`install.ps1`、`uninstall.ps1`：只檢查過語法；`fetch-wdk.ps1` 已實際執行過
 - WASAPI loopback；測試環境（Wine）沒有音效裝置
 - 搭配 Microsoft AVRCP 驅動時的音量鍵行為
 

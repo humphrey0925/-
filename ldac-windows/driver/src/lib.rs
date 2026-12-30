@@ -37,6 +37,8 @@ pub(crate) struct Device {
     /// connection state.
     pub lock: WDFWAITLOCK,
     pub ready: bool,
+    /// Guards each channel's `in_flight` table.
+    pub transfer_lock: WDFSPINLOCK,
     /// File objects whose channel is connected; null slots are free.
     pub open: [WDFFILEOBJECT; MAX_CHANNELS],
 }
@@ -114,6 +116,7 @@ unsafe fn try_device_add(init: &mut PWDFDEVICE_INIT) -> Result<(), NTSTATUS> {
     let mut lock_attrs = wdf::attributes();
     lock_attrs.ParentObject = handle.cast();
     check(wdf::wait_lock_create(&mut lock_attrs, &mut device.lock))?;
+    check(wdf::spin_lock_create(&mut lock_attrs, &mut device.transfer_lock))?;
 
     check(wdf::query_interface(
         handle,
